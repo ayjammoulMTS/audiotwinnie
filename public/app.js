@@ -31,6 +31,12 @@ async function api(method, url, body) {
   if (!r.ok) { const e = new Error(data.error || "Something went wrong. Try again."); e.status = r.status; throw e; }
   return data;
 }
+const AV_COLORS = ["#C4F25B", "#FFB86B", "#8FD3FF", "#F7A1D0", "#B9A6FF", "#7FE0C2", "#FFE27A"];
+function avatar(name, small) {
+  const n = String(name || "?");
+  let x = 0; for (const c of n) x = (x * 31 + c.codePointAt(0)) >>> 0;
+  return h("span", { class: "av" + (small ? " sm" : ""), style: "background:" + AV_COLORS[x % AV_COLORS.length], "aria-hidden": "true", text: [...n.replace(/[^\p{L}\p{N}]/gu, "")][0] || "♪" });
+}
 async function share() {
   const data = { title: "Audiotwinie", text: "Found your Wrapped audio twin? Meet them here:", url: location.origin };
   try { if (navigator.share) await navigator.share(data); else { await navigator.clipboard.writeText(location.origin); toast("Link copied"); } } catch {}
@@ -221,8 +227,8 @@ function matchCard(it, isTwin) {
   const p = it.profile;
   const label = it.mutual ? "Mutual twin match" : it.abScore === 4 ? "Fits your twin card" : it.baScore === 4 ? "You fit their twin card" : "Close twin match";
   return h("article", { class: "mcard" + (isTwin ? " twin" : "") },
-    h("div", { class: "row" }, isTwin ? h("span", { class: "badge", text: label }) : h("span", { class: "badge green", text: "Near twin" })),
-    h("h3", { text: p.handle }),
+    h("div", { class: "mhead" }, avatar(p.handle),
+      h("div", { style: "min-width:0" }, isTwin ? h("span", { class: "badge", text: label }) : h("span", { class: "badge green", text: "Near twin" }), h("h3", { text: p.handle }))),
     chipsFor(p.self, isTwin ? it.fitsMyTwin : null),
     it.shared.length ? h("p", { class: "muted", style: "margin:0;font-size:13px" }, "You both love ", h("b", { text: it.shared.slice(0, 4).join(", ") })) : null,
     h("div", { style: "display:grid;gap:4px" },
@@ -278,8 +284,10 @@ function renderInbox() {
   const cur = S.threads.find((t) => t.id === S.openTid);
   const list = h("div", { class: "tlist" }, S.threads.map((t) =>
     h("button", { class: "titem", "aria-current": String(t.id === S.openTid), onclick: () => openThread(t.id) },
-      h("span", null, h("b", { text: t.other.handle }), t.unread ? h("span", { class: "dot", "aria-label": "unread" }) : null),
-      h("span", { class: "p", text: t.preview ? (t.lastFromMe ? "You: " : "") + t.preview : "No messages yet" }))));
+      avatar(t.other.handle, true),
+      h("span", { class: "tx" },
+        h("span", null, h("b", { text: t.other.handle }), t.unread ? h("span", { class: "dot", "aria-label": "unread" }) : null),
+        h("span", { class: "p", text: t.preview ? (t.lastFromMe ? "You: " : "") + t.preview : "No messages yet" })))));
   return h("div", { class: "inbox" + (cur && S.mobileOpen ? " open" : "") }, list, cur ? renderThread(cur) : h("div", { class: "thread" }));
 }
 function revealBox(t) {
@@ -306,15 +314,19 @@ function renderThread(t) {
   const oh = t.other.handle;
   const msgs = h("div", { class: "msgs", "aria-live": "polite" }, S.msgs.length ? S.msgs.map((m) => {
     const mine = m.from === S.user.id;
-    if (m.kind === "song") return h("div", { class: "msg song" + (mine ? " mine" : "") }, "🎵 ", h("b", { text: m.title }), m.artist ? " · " + m.artist : "",
-      m.url ? h("div", null, h("a", { href: m.url, target: "_blank", rel: "noopener noreferrer nofollow" }, "Listen")) : null,
-      h("div", { class: "t", text: mine ? "You sent a song" : oh + " sent a song" }));
+    if (m.kind === "song") {
+      const inner = [h("span", { class: "art", text: "♫" }),
+        h("span", { class: "meta" }, h("b", { text: m.title }), h("span", { text: (m.artist ? m.artist + " · " : "") + (mine ? "you sent" : oh + " sent") })),
+        m.url ? h("span", { class: "play", "aria-hidden": "true", text: "▶" }) : null];
+      return m.url ? h("a", { class: "track" + (mine ? " mine" : ""), href: m.url, target: "_blank", rel: "noopener noreferrer nofollow", "aria-label": "Listen to " + m.title }, inner)
+        : h("div", { class: "track" + (mine ? " mine" : "") }, inner);
+    }
     return h("div", { class: "msg" + (mine ? " mine" : "") }, h("span", { text: m.text }), h("div", { class: "t", text: mine ? "You" : oh }));
   }) : h("p", { class: "muted", style: "margin:auto;text-align:center" }, t.startedByMe ? "Say hi. " + oh + " only sees your nickname." : oh + " opened a chat with you."));
   const compose = h("form", { class: "compose", onsubmit: sendMsg },
     h("div", { class: "mode" },
       h("button", { type: "button", "aria-pressed": String(S.mode === "text"), onclick: () => { S.mode = "text"; render(); } }, "Message"),
-      h("button", { type: "button", "aria-pressed": String(S.mode === "song"), onclick: () => { S.mode = "song"; render(); } }, "🎵 Send a song")),
+      h("button", { type: "button", "aria-pressed": String(S.mode === "song"), onclick: () => { S.mode = "song"; render(); } }, "♫ Send a song")),
     S.mode === "text"
       ? h("div", { class: "row" }, h("input", { id: "msgtext", maxlength: 1000, placeholder: "Write a message", autocomplete: "off", "aria-label": "Message" }), h("button", { class: "btn small", type: "submit" }, "Send"))
       : h("div", { class: "row" },
@@ -325,7 +337,7 @@ function renderThread(t) {
   return h("div", { class: "thread" },
     h("div", { class: "thead" },
       h("div", { class: "row", style: "justify-content:space-between" },
-        h("div", { class: "row" }, h("button", { class: "linkbtn back", onclick: () => { S.mobileOpen = false; render(); } }, "‹ Chats"), h("h3", { text: oh })),
+        h("div", { class: "row" }, h("button", { class: "linkbtn back", onclick: () => { S.mobileOpen = false; render(); } }, "‹"), avatar(oh, true), h("h3", { text: oh })),
         safetyMenu(t)),
       chipsFor(t.other.self), revealBox(t)),
     msgs, compose);

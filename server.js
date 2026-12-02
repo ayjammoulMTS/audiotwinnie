@@ -1,0 +1,598 @@
+// Audiotwinie: find your Spotify Wrapped audio twin, then actually talk to them.
+// One always-on Node process: Express for the API and static files, ws for live chat.
+const http = require("http");
+const path = require("path");
+const crypto = require("crypto");
+const express = require("express");
+const helmet = require("helmet");
+const cookie = require("cookie");
+const { WebSocketServer } = require("ws");
+const { q, migrate, pool } = require("./db");
+const { limit } = require("./ratelimit");
+const { sendLoginEmail, emailConfigured } = require("./email");
+const M = require("./matching");
+
+const PORT = Number(process.env.PORT || 3000);
+const PROD = process.env.NODE_ENV === "production";
+const APP_URL = (process.env.APP_URL || `http://localhost:${PORT}`).replace(/\/$/, "");
+const ADMIN_EMAILS = (process.env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+const SESSION_DAYS = 30;
+const COOKIE = "at_sid";
+
+const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
+const token = () => crypto.randomBytes(32).toString("base64url");
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const bad = (msg) => new HttpError(400, msg);
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+function str(v, max, { required = false, name = "field" } = {}) {
+  const s = typeof v === "string" ? v.trim() : v == null ? "" : String(v).trim();
+  if (required && !s) throw bad(`${name} is required`);
+  if (s.length > max) throw bad(`${name} is too long`);
+  return s;
+}
+function clientIp(req) { return req.ip || req.socket.remoteAddress || "unknown"; }
+function rl(key, max, windowMs, msg = "Slow down a little and try again soon.") {
+  if (!limit(key, max, windowMs)) throw new HttpError(429, msg);
+}
+
+// ---------- app ----------
+const app = express();
+app.set("trust proxy", 1);
+app.disable("x-powered-by");
+const wsOrigin = APP_URL.replace(/^http/, "ws");
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        "default-src": ["'self'"],
+        "script-src": ["'self'"],
+        "style-src": ["'self'", "https://fonts.googleapis.com"],
+        "style-src-attr": ["'unsafe-inline'"],
+        "font-src": ["'self'", "https://fonts.gstatic.com"],
+        "img-src": ["'self'", "data:"],
+        "connect-src": ["'self'", wsOrigin],
+        "frame-ancestors": ["'none'"],
+        "form-action": ["'self'"],
+      },
+    },
+    crossOriginEmbedderPolicy: false,
+  })
+);
+app.use(express.json({ limit: "16kb" }));
+
+// Broad per-IP limit across the API.
+app.use("/api", (req, res, next) => {
+  if (!limit(`ip:${clientIp(req)}`, 240, 60_000)) return res.status(429).json({ error: "Too many requests. Wait a minute." });
+  next();
+});
+// CSRF: state-changing API calls must carry a custom header, which a cross-site form or image can't send.
+app.use("/api", (req, res, next) => {
+  if (req.method !== "GET" && req.get("x-audiotwinie") !== "1") return res.status(403).json({ error: "Bad request origin" });
+  next();
+});
+
+// ---------- sessions ----------
+async function userFromSid(sid) {
+  if (!sid) return null;
+  const { rows } = await q(
+    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+      WHERE s.id_hash = $1 AND s.expires_at > now() AND NOT u.banned`,
+    [sha(sid)]
+  );
+  return rows[0] || null;
+}
+app.use(wrap(async (req, res, next) => {
+  const sid = cookie.parse(req.headers.cookie || "")[COOKIE];
+  req.user = await userFromSid(sid);
+  req.sid = sid;
+  next();
+}));
+function needUser(req) {
+  if (!req.user) throw new HttpError(401, "Sign in first.");
+  return req.user;
+}
+function needAdult(req) {
+  const u = needUser(req);
+  if (!u.adult_confirmed_at) throw new HttpError(403, "Confirm you're 18 or older first.");
+  return u;
+}
+const isAdmin = (u) => !!u && ADMIN_EMAILS.includes(u.email);
+
+function setSessionCookie(res, sid) {
+  res.setHeader("Set-Cookie", cookie.serialize(COOKIE, sid, {
+    httpOnly: true, secure: PROD, sameSite: "lax", path: "/", maxAge: SESSION_DAYS * 86400,
+  }));
+}
+
+// ---------- auth ----------
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+
+app.post("/api/auth/start", wrap(async (req, res) => {
+  const email = str(req.body.email, 254, { required: true, name: "Email" }).toLowerCase();
+  if (!EMAIL_RE.test(email)) throw bad("That email doesn't look right.");
+  rl(`login-ip:${clientIp(req)}`, 30, 3600_000, "Too many sign-in emails from here. Try again in an hour.");
+  rl(`login-email:${email}`, 4, 3600_000, "We've sent a few links already. Check your inbox and spam folder.");
+  const t = token();
+  await q(`INSERT INTO login_tokens (token_hash, email, expires_at) VALUES ($1, $2, now() + interval '20 minutes')`, [sha(t), email]);
+  const link = `${APP_URL}/?login=${encodeURIComponent(t)}`;
+  if (emailConfigured()) {
+    await sendLoginEmail(email, link);
+    return res.json({ sent: true });
+  }
+  if (PROD) throw new HttpError(503, "Sign-in email isn't set up yet.");
+  console.log(`[dev] login link for ${email}: ${link}`);
+  res.json({ sent: true, devLink: link });
+}));
+
+// The link opens the page, and the page POSTs the token. Email scanners that prefetch links don't burn it.
+app.post("/api/auth/verify", wrap(async (req, res) => {
+  const t = str(req.body.token, 100, { required: true, name: "Token" });
+  rl(`verify-ip:${clientIp(req)}`, 30, 3600_000);
+  const { rows } = await q(
+    `UPDATE login_tokens SET used_at = now()
+      WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now() RETURNING email`,
+    [sha(t)]
+  );
+  if (!rows[0]) throw bad("That sign-in link has expired or was already used. Request a new one.");
+  const email = rows[0].email;
+  const u = (await q(
+    `INSERT INTO users (email) VALUES ($1) ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email RETURNING *`,
+    [email]
+  )).rows[0];
+  if (u.banned) throw new HttpError(403, "This account has been suspended.");
+  const sid = token();
+  await q(`INSERT INTO sessions (id_hash, user_id, expires_at) VALUES ($1, $2, now() + ($3 || ' days')::interval)`, [sha(sid), u.id, String(SESSION_DAYS)]);
+  q(`DELETE FROM login_tokens WHERE expires_at < now() - interval '1 day'`).catch(() => {});
+  setSessionCookie(res, sid);
+  res.json({ ok: true });
+}));
+
+app.post("/api/auth/logout", wrap(async (req, res) => {
+  if (req.sid) await q(`DELETE FROM sessions WHERE id_hash = $1`, [sha(req.sid)]);
+  res.setHeader("Set-Cookie", cookie.serialize(COOKIE, "", { path: "/", maxAge: 0 }));
+  res.json({ ok: true });
+}));
+
+// ---------- me / profile ----------
+function profileOut(p, { own = false } = {}) {
+  if (!p) return null;
+  const out = {
+    id: Number(p.user_id),
+    handle: p.handle,
+    self: { loc: p.self_loc, age: p.self_age, sign: p.self_sign, time: p.self_time },
+    genre: p.genre,
+    anthem: p.anthem,
+    artists: p.artists,
+  };
+  if (own) {
+    out.twin = { loc: p.twin_loc, age: p.twin_age, sign: p.twin_sign, time: p.twin_time };
+    out.contact = p.contact;
+  }
+  return out;
+}
+async function getProfile(uid) {
+  return (await q(`SELECT * FROM profiles WHERE user_id = $1`, [uid])).rows[0] || null;
+}
+
+app.get("/api/me", wrap(async (req, res) => {
+  if (!req.user) return res.json({ user: null, emailReady: emailConfigured() || !PROD });
+  const p = await getProfile(req.user.id);
+  res.json({
+    user: { id: Number(req.user.id), email: req.user.email, adult: !!req.user.adult_confirmed_at, admin: isAdmin(req.user) },
+    profile: profileOut(p, { own: true }),
+  });
+}));
+
+app.post("/api/me/adult", wrap(async (req, res) => {
+  const u = needUser(req);
+  if (req.body.confirm !== true) throw bad("Please confirm you're 18 or older.");
+  await q(`UPDATE users SET adult_confirmed_at = now() WHERE id = $1 AND adult_confirmed_at IS NULL`, [u.id]);
+  res.json({ ok: true });
+}));
+
+app.delete("/api/me", wrap(async (req, res) => {
+  const u = needUser(req);
+  const { rows } = await q(`SELECT CASE WHEN user_a = $1 THEN user_b ELSE user_a END AS other FROM threads WHERE user_a = $1 OR user_b = $1`, [u.id]);
+  await q(`DELETE FROM users WHERE id = $1`, [u.id]); // cascades profile, sessions, threads, messages, blocks
+  res.setHeader("Set-Cookie", cookie.serialize(COOKIE, "", { path: "/", maxAge: 0 }));
+  dropUser(u.id);
+  sendTo(rows.map((r) => r.other), { type: "refresh" });
+  res.json({ ok: true });
+}));
+
+function details(v, name) {
+  v = v || {};
+  const loc = str(v.loc, 60, { required: true, name: `${name} city` });
+  const age = Number(v.age);
+  if (!Number.isInteger(age) || age < 18 || age > 99) throw bad(`${name} age must be 18 to 99.`);
+  const sign = str(v.sign, 20, { required: true, name: `${name} star sign` });
+  if (!M.SIGNS.includes(sign)) throw bad(`Pick a star sign for ${name.toLowerCase()}.`);
+  const time = str(v.time, 20, { required: true, name: `${name} listening time` });
+  if (!M.TIMES.includes(time)) throw bad(`Pick a listening time for ${name.toLowerCase()}.`);
+  return { loc, age, sign, time };
+}
+
+app.put("/api/profile", wrap(async (req, res) => {
+  const u = needAdult(req);
+  rl(`profile:${u.id}`, 30, 3600_000);
+  const b = req.body || {};
+  const handle = str(b.handle, 32, { required: true, name: "Nickname" });
+  const self = details(b.self, "Your");
+  const twin = details(b.twin, "Twin");
+  const genre = str(b.genre, 40, { name: "Genre" });
+  const anthem = str(b.anthem, 80, { name: "Song of the year" });
+  const contact = str(b.contact, 120, { name: "Contact" });
+  const rawArtists = Array.isArray(b.artists) ? b.artists : String(b.artists || "").split(",");
+  const artists = [];
+  const seen = new Set();
+  for (const a of rawArtists) {
+    const s = str(a, 60, { name: "Artist" });
+    const n = M.norm(s);
+    if (!s || !n || seen.has(n)) continue;
+    seen.add(n); artists.push(s);
+    if (artists.length >= 10) break;
+  }
+  await q(
+    `INSERT INTO profiles (user_id, handle, self_loc, self_age, self_sign, self_time, twin_loc, twin_age, twin_sign, twin_time,
+        genre, anthem, artists, artists_norm, contact, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15, now())
+     ON CONFLICT (user_id) DO UPDATE SET handle=$2, self_loc=$3, self_age=$4, self_sign=$5, self_time=$6,
+        twin_loc=$7, twin_age=$8, twin_sign=$9, twin_time=$10, genre=$11, anthem=$12, artists=$13, artists_norm=$14,
+        contact=$15, updated_at=now()`,
+    [u.id, handle, self.loc, self.age, self.sign, self.time, twin.loc, twin.age, twin.sign, twin.time,
+      genre, anthem, artists, [...seen], contact]
+  );
+  res.json({ profile: profileOut(await getProfile(u.id), { own: true }) });
+}));
+
+// ---------- matches ----------
+const NOT_BLOCKED = `
+  NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker = $1 AND b.blocked = p.user_id) OR (b.blocker = p.user_id AND b.blocked = $1))
+  AND NOT EXISTS (SELECT 1 FROM users bu WHERE bu.id = p.user_id AND bu.banned)`;
+
+app.get("/api/matches", wrap(async (req, res) => {
+  const u = needAdult(req);
+  const me = await getProfile(u.id);
+  if (!me) return res.json({ twins: [], near: [] });
+  rl(`matches:${u.id}`, 60, 60_000);
+
+  // Twin candidates: at least two of age / sign / time line up in either direction; location is scored after.
+  const twinRows = (await q(
+    `SELECT p.* FROM profiles p
+      WHERE p.user_id <> $1 AND ${NOT_BLOCKED}
+        AND (
+          ((p.self_age = $2)::int + (p.self_sign = $3)::int + (p.self_time = $4)::int >= 2)
+          OR ((p.twin_age = $5)::int + (p.twin_sign = $6)::int + (p.twin_time = $7)::int >= 2)
+        )
+        AND (p.self_age = $2 OR p.twin_age = $5 OR (p.self_sign = $3 AND p.self_time = $4) OR (p.twin_sign = $6 AND p.twin_time = $7))
+      ORDER BY p.updated_at DESC
+      LIMIT 500`,
+    [u.id, me.twin_age, me.twin_sign, me.twin_time, me.self_age, me.self_sign, me.self_time]
+  )).rows;
+
+  const nearRows = me.artists_norm.length
+    ? (await q(
+        `SELECT p.*, (SELECT count(*) FROM unnest(p.artists_norm) a WHERE a = ANY($2)) AS shared_n
+           FROM profiles p
+          WHERE p.user_id <> $1 AND p.artists_norm && $2 AND ${NOT_BLOCKED}
+          ORDER BY shared_n DESC, p.updated_at DESC
+          LIMIT 60`,
+        [u.id, me.artists_norm]
+      )).rows
+    : [];
+
+  const { twins, near } = M.rank(me, twinRows, nearRows);
+  const out = (it) => ({
+    profile: profileOut(it.p),
+    fitsMyTwin: it.ab.hits, theyFitMe: it.ba.hits,
+    abScore: it.ab.score, baScore: it.ba.score, mutual: it.mutual,
+    taste: Math.round(it.t.score * 100), shared: it.t.shared, sameGenre: it.t.genre,
+  });
+  res.json({ twins: twins.map(out), near: near.map(out) });
+}));
+
+// ---------- threads ----------
+async function blockedBetween(a, b) {
+  const { rows } = await q(`SELECT 1 FROM blocks WHERE (blocker=$1 AND blocked=$2) OR (blocker=$2 AND blocked=$1) LIMIT 1`, [a, b]);
+  return rows.length > 0;
+}
+const THREAD_SQL = 
+    `SELECT t.*, pa.handle AS handle_a, pb.handle AS handle_b, pa.contact AS contact_a, pb.contact AS contact_b,
+            pa.self_loc AS loc_a, pa.self_age AS age_a, pa.self_sign AS sign_a, pa.self_time AS time_a,
+            pb.self_loc AS loc_b, pb.self_age AS age_b, pb.self_sign AS sign_b, pb.self_time AS time_b
+       FROM threads t
+       LEFT JOIN profiles pa ON pa.user_id = t.user_a
+       LEFT JOIN profiles pb ON pb.user_id = t.user_b
+      WHERE (t.user_a = $1 OR t.user_b = $1)
+        AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker = t.user_a AND bl.blocked = t.user_b) OR (bl.blocker = t.user_b AND bl.blocked = t.user_a))`;
+async function loadThread(id, uid) {
+  const { rows } = await q(`${THREAD_SQL} AND t.id = $2`, [uid, id]);
+  return rows[0] || null;
+}
+function threadOut(t, uid) {
+  uid = String(uid);
+  const iA = String(t.user_a) === uid;
+  const me = iA ? "a" : "b", them = iA ? "b" : "a";
+  const both = t.reveal_a && t.reveal_b;
+  return {
+    id: Number(t.id),
+    other: {
+      id: Number(t[`user_${them}`]),
+      handle: t[`handle_${them}`] || "Someone who left",
+      self: t[`loc_${them}`] ? { loc: t[`loc_${them}`], age: t[`age_${them}`], sign: t[`sign_${them}`], time: t[`time_${them}`] } : null,
+    },
+    iRevealed: t[`reveal_${me}`],
+    theyRevealed: t[`reveal_${them}`],
+    theirContact: both ? t[`contact_${them}`] || "" : null,
+    myContact: both ? t[`contact_${me}`] || "" : null,
+    unread: t.last_from != null && String(t.last_from) !== uid && Number(t.last_msg_id) > Number(t[`read_${me}`]),
+    preview: t.preview,
+    lastFromMe: String(t.last_from) === uid,
+    lastAt: t.last_at,
+    startedByMe: String(t.started_by) === uid,
+  };
+}
+
+app.get("/api/threads", wrap(async (req, res) => {
+  const u = needAdult(req);
+  const { rows } = await q(`${THREAD_SQL} ORDER BY t.last_at DESC LIMIT 200`, [u.id]);
+  res.json({ threads: rows.map((t) => threadOut(t, u.id)) });
+}));
+
+app.post("/api/threads", wrap(async (req, res) => {
+  const u = needAdult(req);
+  const other = Number(req.body.userId);
+  if (!Number.isSafeInteger(other) || other === Number(u.id)) throw bad("Pick someone to message.");
+  if (!(await getProfile(u.id))) throw bad("Save your card first.");
+  const op = await getProfile(other);
+  if (!op || (await blockedBetween(u.id, other))) throw new HttpError(404, "That person isn't available.");
+  const [a, b] = [Number(u.id), other].sort((x, y) => x - y);
+  const existing = (await q(`SELECT id FROM threads WHERE user_a=$1 AND user_b=$2`, [a, b])).rows[0];
+  if (existing) return res.json({ thread: threadOut(await loadThread(existing.id, u.id), u.id) });
+  rl(`newthread:${u.id}`, 25, 86400_000, "You've started a lot of chats today. Try again tomorrow.");
+  rl(`newthread-burst:${u.id}`, 6, 600_000, "Easy there. Wait a few minutes before starting more chats.");
+  const { rows } = await q(
+    `INSERT INTO threads (user_a, user_b, started_by) VALUES ($1,$2,$3)
+     ON CONFLICT (user_a, user_b) DO UPDATE SET user_a = EXCLUDED.user_a RETURNING id`,
+    [a, b, u.id]
+  );
+  const t = await loadThread(rows[0].id, u.id);
+  pushThread(t);
+  res.json({ thread: threadOut(t, u.id) });
+}));
+
+async function threadForUser(req) {
+  const u = needAdult(req);
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id)) throw new HttpError(404, "Chat not found.");
+  const t = await loadThread(id, u.id);
+  if (!t) throw new HttpError(404, "Chat not found.");
+  return { u, t };
+}
+const msgOut = (m) => ({
+  id: Number(m.id), from: Number(m.from_id), kind: m.kind, text: m.body,
+  title: m.song_title, artist: m.song_artist, url: m.song_url, at: m.created_at,
+});
+
+app.get("/api/threads/:id/messages", wrap(async (req, res) => {
+  const { t } = await threadForUser(req);
+  const before = Number(req.query.before) || Number.MAX_SAFE_INTEGER;
+  const { rows } = await q(
+    `SELECT * FROM messages WHERE thread_id = $1 AND id < $2 ORDER BY id DESC LIMIT 100`, [t.id, before]
+  );
+  res.json({ messages: rows.reverse().map(msgOut) });
+}));
+
+const MUSIC_HOSTS = ["open.spotify.com", "spotify.link", "music.apple.com", "music.youtube.com", "www.youtube.com", "youtube.com", "youtu.be", "soundcloud.com", "on.soundcloud.com", "tidal.com", "listen.tidal.com", "deezer.page.link", "www.deezer.com"];
+function musicUrl(raw) {
+  const s = str(raw, 300, { name: "Link" });
+  if (!s) return "";
+  let u;
+  try { u = new URL(s); } catch { throw bad("That link doesn't look right."); }
+  if (u.protocol !== "https:" || !MUSIC_HOSTS.includes(u.hostname)) throw bad("Links must be from Spotify, Apple Music, YouTube, SoundCloud, Tidal or Deezer.");
+  return u.toString();
+}
+
+app.post("/api/threads/:id/messages", wrap(async (req, res) => {
+  const { u, t } = await threadForUser(req);
+  rl(`msg:${u.id}`, 20, 60_000, "You're sending messages very fast. Wait a moment.");
+  rl(`msg-day:${u.id}`, 1500, 86400_000, "Daily message limit reached. Try again tomorrow.");
+  // Until the other person replies, the starter can send at most 3 messages (no spamming strangers).
+  if (String(t.started_by) === String(u.id)) {
+    const { rows } = await q(`SELECT count(*)::int AS n, count(*) FILTER (WHERE from_id <> $2)::int AS theirs FROM messages WHERE thread_id = $1`, [t.id, u.id]);
+    if (rows[0].theirs === 0 && rows[0].n >= 3) throw new HttpError(429, "Wait for a reply before sending more.");
+  }
+  const kind = req.body.kind === "song" ? "song" : "text";
+  let m;
+  if (kind === "text") {
+    const body = str(req.body.text, 1000, { required: true, name: "Message" });
+    m = (await q(`INSERT INTO messages (thread_id, from_id, kind, body) VALUES ($1,$2,'text',$3) RETURNING *`, [t.id, u.id, body])).rows[0];
+  } else {
+    const title = str(req.body.title, 100, { required: true, name: "Song title" });
+    const artist = str(req.body.artist, 80, { name: "Artist" });
+    const url = musicUrl(req.body.url);
+    m = (await q(`INSERT INTO messages (thread_id, from_id, kind, song_title, song_artist, song_url) VALUES ($1,$2,'song',$3,$4,$5) RETURNING *`, [t.id, u.id, title, artist, url])).rows[0];
+  }
+  const preview = kind === "song" ? `🎵 ${m.song_title}` : m.body.slice(0, 80);
+  const side = String(t.user_a) === String(u.id) ? "a" : "b";
+  await q(`UPDATE threads SET last_msg_id=$2, last_from=$3, preview=$4, last_at=now(), read_${side}=$2 WHERE id=$1`, [t.id, m.id, u.id, preview]);
+  const out = msgOut(m);
+  sendTo([t.user_a, t.user_b], { type: "message", threadId: Number(t.id), message: out });
+  pushThread(await loadThread(t.id, u.id));
+  res.json({ message: out });
+}));
+
+app.post("/api/threads/:id/read", wrap(async (req, res) => {
+  const { u, t } = await threadForUser(req);
+  const side = String(t.user_a) === String(u.id) ? "a" : "b";
+  await q(`UPDATE threads SET read_${side} = GREATEST(read_${side}, last_msg_id) WHERE id = $1`, [t.id]);
+  res.json({ ok: true });
+}));
+
+app.post("/api/threads/:id/reveal", wrap(async (req, res) => {
+  const { u, t } = await threadForUser(req);
+  const me = await getProfile(u.id);
+  if (!me || !me.contact) throw bad("Add a private contact on your card first, so there's something to share.");
+  const side = String(t.user_a) === String(u.id) ? "a" : "b";
+  const on = req.body.reveal !== false;
+  await q(`UPDATE threads SET reveal_${side} = $2 WHERE id = $1 AND NOT (reveal_a AND reveal_b)`, [t.id, on]);
+  const t2 = await loadThread(t.id, u.id);
+  pushThread(t2);
+  res.json({ thread: threadOut(t2, u.id) });
+}));
+
+// ---------- safety ----------
+app.post("/api/block", wrap(async (req, res) => {
+  const u = needUser(req);
+  const other = Number(req.body.userId);
+  if (!Number.isSafeInteger(other) || other === Number(u.id)) throw bad("Pick someone to block.");
+  await q(`INSERT INTO blocks (blocker, blocked) SELECT $1, $2 WHERE EXISTS (SELECT 1 FROM users WHERE id=$2) ON CONFLICT DO NOTHING`, [u.id, other]);
+  sendTo([u.id, other], { type: "refresh" });
+  res.json({ ok: true });
+}));
+
+const REASONS = ["spam", "harassment", "underage", "impersonation", "inappropriate", "other"];
+app.post("/api/report", wrap(async (req, res) => {
+  const u = needUser(req);
+  rl(`report:${u.id}`, 20, 86400_000);
+  const other = Number(req.body.userId);
+  if (!Number.isSafeInteger(other) || other === Number(u.id)) throw bad("Pick someone to report.");
+  const reason = REASONS.includes(req.body.reason) ? req.body.reason : "other";
+  const det = str(req.body.details, 1000, { name: "Details" });
+  const threadId = Number(req.body.threadId) || null;
+  await q(`INSERT INTO reports (reporter, reported, thread_id, reason, details) VALUES ($1,$2,$3,$4,$5)`, [u.id, other, threadId, reason, det]);
+  await q(`INSERT INTO blocks (blocker, blocked) SELECT $1, $2 WHERE EXISTS (SELECT 1 FROM users WHERE id=$2) ON CONFLICT DO NOTHING`, [u.id, other]);
+  sendTo([u.id, other], { type: "refresh" });
+  res.json({ ok: true });
+}));
+
+// ---------- admin ----------
+function needAdmin(req) {
+  const u = needUser(req);
+  if (!isAdmin(u)) throw new HttpError(404, "Not found");
+  return u;
+}
+app.get("/api/admin/reports", wrap(async (req, res) => {
+  needAdmin(req);
+  const { rows } = await q(
+    `SELECT r.*, ru.email AS reported_email, ru.banned AS reported_banned, p.handle AS reported_handle,
+            (SELECT count(*) FROM reports r2 WHERE r2.reported = r.reported)::int AS times_reported
+       FROM reports r LEFT JOIN users ru ON ru.id = r.reported LEFT JOIN profiles p ON p.user_id = r.reported
+      WHERE r.status = 'open' ORDER BY r.created_at DESC LIMIT 200`
+  );
+  const stats = (await q(`SELECT (SELECT count(*) FROM users)::int AS users, (SELECT count(*) FROM profiles)::int AS cards,
+      (SELECT count(*) FROM threads)::int AS chats, (SELECT count(*) FROM messages)::int AS messages,
+      (SELECT count(*) FROM threads WHERE reveal_a AND reveal_b)::int AS reveals`)).rows[0];
+  res.json({ reports: rows, stats });
+}));
+app.post("/api/admin/reports/:id", wrap(async (req, res) => {
+  needAdmin(req);
+  const action = req.body.action;
+  const r = (await q(`SELECT * FROM reports WHERE id = $1`, [Number(req.params.id)])).rows[0];
+  if (!r) throw new HttpError(404, "Report not found");
+  if (action === "ban" && r.reported) {
+    await q(`UPDATE users SET banned = TRUE WHERE id = $1`, [r.reported]);
+    await q(`DELETE FROM sessions WHERE user_id = $1`, [r.reported]);
+    await q(`UPDATE reports SET status = 'actioned' WHERE reported = $1 AND status = 'open'`, [r.reported]);
+    dropUser(r.reported);
+  } else {
+    await q(`UPDATE reports SET status = 'dismissed' WHERE id = $1`, [r.id]);
+  }
+  res.json({ ok: true });
+}));
+
+app.get("/healthz", wrap(async (req, res) => {
+  await q("SELECT 1");
+  res.json({ ok: true });
+}));
+
+// ---------- static ----------
+const fs = require("fs");
+const CONTACT_EMAIL = process.env.CONTACT_EMAIL || "";
+const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const privacyHtml = fs.readFileSync(path.join(__dirname, "public", "privacy.html"), "utf8").replace("{{CONTACT}}",
+  CONTACT_EMAIL ? `email <a href="mailto:${escapeHtml(CONTACT_EMAIL)}">${escapeHtml(CONTACT_EMAIL)}</a>.` : "use the Report button, or delete your account from Your card.");
+app.get(["/privacy", "/privacy.html", "/terms"], (req, res) => res.type("html").send(privacyHtml));
+app.use(express.static(path.join(__dirname, "public"), { extensions: ["html"], maxAge: PROD ? "1h" : 0 }));
+app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
+app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
+
+app.use((err, req, res, _next) => {
+  if (err instanceof HttpError || err.public) return res.status(err.status || 400).json({ error: err.message });
+  if (err && err.type === "entity.too.large") return res.status(413).json({ error: "That's too long." });
+  if (err && err.type === "entity.parse.failed") return res.status(400).json({ error: "Bad request" });
+  console.error(err);
+  res.status(500).json({ error: "Something went wrong on our side. Try again." });
+});
+
+// ---------- websockets ----------
+const server = http.createServer(app);
+const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+const sockets = new Map(); // userId -> Set<ws>
+
+server.on("upgrade", async (req, socket, head) => {
+  try {
+    if (!req.url.startsWith("/ws")) throw new Error("path");
+    const origin = req.headers.origin;
+    if (PROD && origin && origin !== APP_URL) throw new Error("origin");
+    const u = await userFromSid(cookie.parse(req.headers.cookie || "")[COOKIE]);
+    if (!u || !u.adult_confirmed_at) throw new Error("auth");
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      const id = String(u.id);
+      ws.userId = id;
+      ws.isAlive = true;
+      if (!sockets.has(id)) sockets.set(id, new Set());
+      sockets.get(id).add(ws);
+      ws.on("pong", () => { ws.isAlive = true; });
+      ws.on("message", () => {}); // client only listens; actions go over HTTP
+      ws.on("close", () => {
+        const s = sockets.get(id);
+        if (s) { s.delete(ws); if (!s.size) sockets.delete(id); }
+      });
+    });
+  } catch {
+    socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+    socket.destroy();
+  }
+});
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) { ws.terminate(); continue; }
+    ws.isAlive = false;
+    ws.ping();
+  }
+}, 30_000).unref();
+
+function sendTo(userIds, payload) {
+  const data = JSON.stringify(payload);
+  for (const uid of userIds) {
+    const set = sockets.get(String(uid));
+    if (set) for (const ws of set) if (ws.readyState === 1) ws.send(data);
+  }
+}
+function pushThread(t) {
+  if (!t) return;
+  for (const uid of [t.user_a, t.user_b]) sendTo([uid], { type: "thread", thread: threadOut(t, uid) });
+}
+function dropUser(uid) {
+  const set = sockets.get(String(uid));
+  if (set) for (const ws of set) ws.close(4001, "banned");
+}
+
+// ---------- boot ----------
+migrate()
+  .then(() => server.listen(PORT, () => console.log(`Audiotwinie listening on ${PORT} (${APP_URL})`)))
+  .catch((e) => { console.error("Migration failed", e); process.exit(1); });
+
+for (const sig of ["SIGTERM", "SIGINT"]) {
+  process.on(sig, () => {
+    server.close();
+    for (const ws of wss.clients) ws.close(1012, "restarting");
+    pool.end().finally(() => process.exit(0));
+    setTimeout(() => process.exit(0), 5000).unref();
+  });
+}

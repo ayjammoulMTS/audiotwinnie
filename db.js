@@ -1,0 +1,113 @@
+// Postgres pool and schema. The schema is idempotent and applied at boot.
+const { Pool } = require("pg");
+
+const url = process.env.DATABASE_URL;
+if (!url) {
+  console.error("DATABASE_URL is not set");
+  process.exit(1);
+}
+const needsSsl = /sslmode=require|neon\.tech/.test(url);
+const pool = new Pool({
+  connectionString: url,
+  ssl: needsSsl ? { rejectUnauthorized: false } : undefined,
+  max: Number(process.env.PG_POOL_MAX || 10),
+});
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id BIGSERIAL PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  adult_confirmed_at TIMESTAMPTZ,
+  banned BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS login_tokens (
+  token_hash TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id_hash TEXT PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS profiles (
+  user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  handle TEXT NOT NULL,
+  self_loc TEXT NOT NULL, self_age INT NOT NULL, self_sign TEXT NOT NULL, self_time TEXT NOT NULL,
+  twin_loc TEXT NOT NULL, twin_age INT NOT NULL, twin_sign TEXT NOT NULL, twin_time TEXT NOT NULL,
+  genre TEXT NOT NULL DEFAULT '',
+  anthem TEXT NOT NULL DEFAULT '',
+  artists TEXT[] NOT NULL DEFAULT '{}',
+  artists_norm TEXT[] NOT NULL DEFAULT '{}',
+  contact TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS profiles_self_age ON profiles(self_age);
+CREATE INDEX IF NOT EXISTS profiles_twin_age ON profiles(twin_age);
+CREATE INDEX IF NOT EXISTS profiles_self_sign_time ON profiles(self_sign, self_time);
+CREATE INDEX IF NOT EXISTS profiles_twin_sign_time ON profiles(twin_sign, twin_time);
+CREATE INDEX IF NOT EXISTS profiles_artists ON profiles USING GIN(artists_norm);
+
+CREATE TABLE IF NOT EXISTS threads (
+  id BIGSERIAL PRIMARY KEY,
+  user_a BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_b BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  started_by BIGINT NOT NULL,
+  reveal_a BOOLEAN NOT NULL DEFAULT FALSE,
+  reveal_b BOOLEAN NOT NULL DEFAULT FALSE,
+  read_a BIGINT NOT NULL DEFAULT 0,
+  read_b BIGINT NOT NULL DEFAULT 0,
+  last_msg_id BIGINT NOT NULL DEFAULT 0,
+  last_from BIGINT,
+  preview TEXT NOT NULL DEFAULT '',
+  last_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (user_a < user_b),
+  UNIQUE (user_a, user_b)
+);
+CREATE INDEX IF NOT EXISTS threads_b ON threads(user_b);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id BIGSERIAL PRIMARY KEY,
+  thread_id BIGINT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+  from_id BIGINT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('text','song')),
+  body TEXT NOT NULL DEFAULT '',
+  song_title TEXT NOT NULL DEFAULT '',
+  song_artist TEXT NOT NULL DEFAULT '',
+  song_url TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS messages_thread ON messages(thread_id, id);
+
+CREATE TABLE IF NOT EXISTS blocks (
+  blocker BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  blocked BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (blocker, blocked)
+);
+CREATE INDEX IF NOT EXISTS blocks_blocked ON blocks(blocked);
+
+CREATE TABLE IF NOT EXISTS reports (
+  id BIGSERIAL PRIMARY KEY,
+  reporter BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  reported BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  thread_id BIGINT,
+  reason TEXT NOT NULL,
+  details TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+`;
+
+async function migrate() {
+  await pool.query(SCHEMA);
+}
+
+module.exports = { pool, migrate, q: (text, params) => pool.query(text, params) };

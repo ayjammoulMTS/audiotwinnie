@@ -1,0 +1,445 @@
+"use strict";
+const SIGNS = ["Aries","Taurus","Gemini","Cancer","Leo","Virgo","Libra","Scorpio","Sagittarius","Capricorn","Aquarius","Pisces"];
+const TIMES = ["Early morning","Morning","Afternoon","Early evening","Evening","Late night"];
+const S = { user: null, profile: null, tab: "card", matches: null, threads: [], openTid: null, msgs: [], mode: "text", ws: null, reports: null, mobileOpen: false };
+
+// ---------- helpers ----------
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "text") e.textContent = v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) { if (c == null || c === false) continue; e.append(c instanceof Node ? c : document.createTextNode(String(c))); }
+  return e;
+}
+const $ = (id) => document.getElementById(id);
+const val = (id) => { const e = $(id); return e ? e.value.trim() : ""; };
+function toast(t) { const e = h("div", { class: "toast", role: "status", text: t }); document.body.append(e); setTimeout(() => e.remove(), 2600); }
+function notice(t) { const n = $("notice"); n.textContent = t || ""; n.hidden = !t; }
+async function api(method, url, body) {
+  const r = await fetch(url, {
+    method, credentials: "same-origin",
+    headers: { "content-type": "application/json", "x-audiotwinie": "1" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let data = {};
+  try { data = await r.json(); } catch {}
+  if (!r.ok) { const e = new Error(data.error || "Something went wrong. Try again."); e.status = r.status; throw e; }
+  return data;
+}
+async function share() {
+  const data = { title: "Audiotwinie", text: "Found your Wrapped audio twin? Meet them here:", url: location.origin };
+  try { if (navigator.share) await navigator.share(data); else { await navigator.clipboard.writeText(location.origin); toast("Link copied"); } } catch {}
+}
+
+// ---------- boot ----------
+async function boot() {
+  const params = new URLSearchParams(location.search);
+  const login = params.get("login");
+  if (login) {
+    history.replaceState(null, "", "/");
+    try { await api("POST", "/api/auth/verify", { token: login }); toast("You're signed in"); }
+    catch (e) { notice(e.message); }
+  }
+  await loadMe();
+}
+async function loadMe() {
+  try {
+    const d = await api("GET", "/api/me");
+    S.user = d.user; S.profile = d.profile; S.emailReady = d.emailReady;
+  } catch { notice("Couldn't reach the server. Check your connection and reload."); }
+  renderAcct();
+  if (!S.user) return renderSignIn();
+  if (!S.user.adult) return renderAdult();
+  $("hero").hidden = true;
+  connectWs();
+  await loadThreads();
+  S.tab = S.profile ? "matches" : "card";
+  if (S.profile) loadMatches();
+  render();
+}
+
+function renderAcct() {
+  const a = $("acct");
+  if (!S.user) return a.replaceChildren();
+  a.replaceChildren(
+    h("span", { class: "email", text: S.user.email }),
+    h("button", { onclick: share }, "Share"),
+    h("button", { onclick: async () => { await api("POST", "/api/auth/logout").catch(() => {}); location.href = "/"; } }, "Sign out"));
+}
+
+// ---------- sign in / 18+ ----------
+function renderSignIn() {
+  const f = h("form", { onsubmit: async (ev) => {
+    ev.preventDefault();
+    const btn = f.querySelector("button"); btn.disabled = true;
+    try {
+      const d = await api("POST", "/api/auth/start", { email: val("email") });
+      f.replaceWith(h("div", { class: "panel" },
+        h("h2", null, "Check your email"),
+        h("p", null, "We sent a sign-in link to ", h("b", { text: val("email") || "your inbox" }), ". It works once and expires in 20 minutes. Check spam if it isn't there in a minute."),
+        d.devLink ? h("p", { class: "small" }, "Dev mode: ", h("a", { href: d.devLink }, "open sign-in link")) : null));
+    } catch (e) { notice(e.message); btn.disabled = false; }
+  } },
+  h("div", { class: "panel" },
+    h("h2", null, "Find your twin"),
+    h("p", { class: "muted", style: "margin:0" }, "Sign in with your email. No password, no Spotify login. We'll send you a one-tap link."),
+    h("label", { for: "email" }, "Email", h("input", { id: "email", type: "email", required: true, autocomplete: "email", placeholder: "you@example.com", maxlength: 254 })),
+    h("div", { class: "row" }, h("button", { class: "btn", type: "submit" }, "Email me a sign-in link")),
+    h("p", { class: "small muted", style: "margin:0" }, "By signing in you confirm you're 18+ and agree to the ", h("a", { href: "/privacy" }, "privacy policy and rules"), ".")));
+  $("root").replaceChildren(f);
+}
+function renderAdult() {
+  $("hero").hidden = true;
+  const f = h("form", { onsubmit: async (ev) => {
+    ev.preventDefault();
+    try { await api("POST", "/api/me/adult", { confirm: $("adult").checked }); await loadMe(); }
+    catch (e) { notice(e.message); }
+  } },
+  h("div", { class: "panel" },
+    h("h2", null, "One quick check"),
+    h("p", { class: "muted", style: "margin:0" }, "Spotify only shows Audio Twins to people 18 and over, and this is a place to meet strangers, so Audiotwinie is 18+ too."),
+    h("label", { class: "check" }, h("input", { type: "checkbox", id: "adult", required: true }),
+      h("span", null, "I'm 18 or older, and I agree to the ", h("a", { href: "/privacy", target: "_blank" }, "privacy policy and rules"), ".")),
+    h("div", { class: "row" }, h("button", { class: "btn", type: "submit" }, "Continue"))));
+  $("root").replaceChildren(f);
+}
+
+// ---------- app shell ----------
+function setTab(t) {
+  S.tab = t;
+  if (t === "matches") loadMatches();
+  if (t === "admin") loadAdmin();
+  render();
+}
+function render() {
+  const root = $("root");
+  const keep = {};
+  root.querySelectorAll("input[id],select[id],textarea[id]").forEach((e) => (keep[e.id] = e.value));
+  const fid = document.activeElement && root.contains(document.activeElement) ? document.activeElement.id : null;
+  const scroller = root.querySelector(".msgs");
+  const atBottom = !scroller || scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60;
+  const nMatches = S.matches ? S.matches.twins.length + S.matches.near.length : 0;
+  const unread = S.threads.filter((t) => t.unread).length;
+  const tab = (id, label, n) => h("button", { class: "tab", role: "tab", "aria-selected": String(S.tab === id), onclick: () => setTab(id) }, label, n ? h("span", { class: "n", text: n }) : null);
+  const nav = h("nav", { class: "tabs", role: "tablist" },
+    tab("card", "Your card"), tab("matches", "Matches", nMatches), tab("inbox", "Inbox", unread),
+    S.user.admin ? tab("admin", "Admin") : null);
+  let view;
+  if (S.tab === "card") view = renderCard();
+  else if (S.tab === "matches") view = renderMatches();
+  else if (S.tab === "admin") view = renderAdmin();
+  else view = renderInbox();
+  root.replaceChildren(nav, view);
+  for (const [id, x] of Object.entries(keep)) { const e = $(id); if (e && root.contains(e) && e.type !== "checkbox") e.value = x; }
+  if (fid) { const e = $(fid); if (e) e.focus(); }
+  const m = root.querySelector(".msgs");
+  if (m && atBottom) m.scrollTop = m.scrollHeight;
+}
+
+// ---------- card ----------
+function selectEl(id, opts, v) { return h("select", { id, required: true }, h("option", { value: "" }, "Choose"), opts.map((o) => h("option", { value: o, selected: o === v }, o))); }
+function detailFields(prefix, d) {
+  d = d || {};
+  return h("div", { class: "grid4" },
+    h("label", { for: prefix + "_loc" }, "City or place", h("input", { id: prefix + "_loc", required: true, placeholder: "e.g. Berlin", value: d.loc || "", maxlength: 60 })),
+    h("label", { for: prefix + "_age" }, "Age", h("input", { id: prefix + "_age", type: "number", inputmode: "numeric", min: 18, max: 99, required: true, value: d.age || "" })),
+    h("label", { for: prefix + "_sign" }, "Star sign", selectEl(prefix + "_sign", SIGNS, d.sign)),
+    h("label", { for: prefix + "_time" }, "Listens most", selectEl(prefix + "_time", TIMES, d.time)));
+}
+function renderCard() {
+  const p = S.profile || {};
+  const f = h("form", { id: "cardform", onsubmit: saveCard },
+    h("fieldset", null, h("legend", null, "Your twin's card"),
+      h("p", { class: "hint" }, "Copy what your Wrapped Audio Twin slide says about your twin."),
+      detailFields("tw", p.twin)),
+    h("fieldset", null, h("legend", null, "You"),
+      h("p", { class: "hint" }, "Your own details, so your twin can recognise you. Use the city your twin's slide would show for you."),
+      detailFields("me", p.self),
+      h("div", { class: "grid2" },
+        h("label", { for: "handle" }, "Nickname (shown to others)", h("input", { id: "handle", required: true, maxlength: 32, placeholder: "e.g. latenight-leo", value: p.handle || "" })),
+        h("label", { for: "genre" }, "Top genre", h("input", { id: "genre", maxlength: 40, placeholder: "e.g. Desi Pop", value: p.genre || "" })))),
+    h("fieldset", null, h("legend", null, "Your taste"),
+      h("p", { class: "hint" }, "Your top artists from Wrapped. We use these to find near twins and to show what you share."),
+      h("label", { for: "artists" }, "Top artists, comma separated (up to 10)", h("input", { id: "artists", maxlength: 600, placeholder: "e.g. SZA, Fred again.., Bad Bunny", value: (p.artists || []).join(", ") })),
+      h("label", { for: "anthem" }, "Your song of the year (optional)", h("input", { id: "anthem", maxlength: 80, placeholder: "Title · Artist", value: p.anthem || "" }))),
+    h("fieldset", null, h("legend", null, "Private contact"),
+      h("p", { class: "hint" }, "Only shown to someone after you both choose to reveal. Nobody else can see it."),
+      h("label", { for: "contact" }, "Instagram, Spotify username, email, anything", h("input", { id: "contact", maxlength: 120, placeholder: "e.g. @yourhandle on Instagram", value: p.contact || "" }))),
+    h("div", { class: "row" },
+      h("button", { class: "btn", type: "submit" }, S.profile ? "Save changes" : "Save my card and find matches"),
+      S.profile ? h("span", { class: "muted", text: "Your card is live." }) : null),
+    h("div", { class: "row", style: "justify-content:flex-end" }, h("button", { type: "button", class: "linkbtn", onclick: deleteAccount }, "Delete my account and data")));
+  return f;
+}
+async function saveCard(ev) {
+  ev.preventDefault();
+  const btn = ev.target.querySelector("button[type=submit]"); btn.disabled = true;
+  const det = (pf) => ({ loc: val(pf + "_loc"), age: Number(val(pf + "_age")), sign: val(pf + "_sign"), time: val(pf + "_time") });
+  try {
+    const d = await api("PUT", "/api/profile", {
+      handle: val("handle"), self: det("me"), twin: det("tw"), genre: val("genre"), anthem: val("anthem"),
+      artists: val("artists").split(",").map((s) => s.trim()).filter(Boolean), contact: val("contact"),
+    });
+    S.profile = d.profile; notice(""); toast("Card saved"); setTab("matches");
+  } catch (e) { notice(e.message); btn.disabled = false; }
+}
+async function deleteAccount() {
+  const d = $("dlg");
+  d.replaceChildren(h("form", { method: "dialog" },
+    h("h2", null, "Delete your account?"),
+    h("p", null, "This removes your card, chats and messages for good. People you chatted with will lose the conversation too."),
+    h("div", { class: "row" },
+      h("button", { class: "btn danger", value: "yes" }, "Delete everything"),
+      h("button", { class: "btn ghost", value: "no" }, "Keep my account"))));
+  d.onclose = async () => {
+    if (d.returnValue !== "yes") return;
+    try { await api("DELETE", "/api/me"); location.href = "/"; } catch (e) { notice(e.message); }
+  };
+  d.showModal();
+}
+
+// ---------- matches ----------
+let matchTimer = null;
+async function loadMatches() {
+  if (!S.profile) return;
+  try { S.matches = await api("GET", "/api/matches"); if (S.tab === "matches" || S.tab === "inbox") render(); }
+  catch (e) { if (e.status !== 429) notice(e.message); }
+  clearTimeout(matchTimer);
+  matchTimer = setTimeout(() => { if (S.tab === "matches" && !document.hidden) loadMatches(); }, 45000);
+}
+function chipsFor(d, hits) {
+  if (!d) return null;
+  return h("div", { class: "chips" }, ["loc", "age", "sign", "time"].map((k) => d[k] ? h("span", { class: "chip" + (hits && hits[k] ? " hit" : ""), text: k === "age" ? d[k] + " y/o" : d[k] }) : null));
+}
+function threadWith(uid) { return S.threads.find((t) => t.other.id === uid); }
+function matchCard(it, isTwin) {
+  const p = it.profile;
+  const label = it.mutual ? "Mutual twin match" : it.abScore === 4 ? "Fits your twin card" : it.baScore === 4 ? "You fit their twin card" : "Close twin match";
+  return h("article", { class: "mcard" + (isTwin ? " twin" : "") },
+    h("div", { class: "row" }, isTwin ? h("span", { class: "badge", text: label }) : h("span", { class: "badge green", text: "Near twin" })),
+    h("h3", { text: p.handle }),
+    chipsFor(p.self, isTwin ? it.fitsMyTwin : null),
+    it.shared.length ? h("p", { class: "muted", style: "margin:0;font-size:13px" }, "You both love ", h("b", { text: it.shared.slice(0, 4).join(", ") })) : null,
+    h("div", { style: "display:grid;gap:4px" },
+      h("div", { class: "row", style: "justify-content:space-between;font-size:12.5px" }, h("span", { class: "muted", text: "Taste overlap" }), h("span", { style: "font-family:var(--f-mono)", text: it.taste + "%" })),
+      h("div", { class: "meter" }, h("i", { style: "width:" + Math.max(it.taste, 3) + "%" }))),
+    p.anthem ? h("p", { class: "muted", style: "margin:0;font-size:13px", text: "Song of the year: " + p.anthem }) : null,
+    h("button", { class: "btn small", onclick: () => startThread(p.id) }, threadWith(p.id) ? "Open chat" : "Say hi anonymously"));
+}
+function renderMatches() {
+  if (!S.profile) return h("div", { class: "empty" }, h("p", null, "Save your card first, then your matches show up here."), h("button", { class: "btn", onclick: () => setTab("card") }, "Fill in my card"));
+  if (!S.matches) return h("p", { class: "muted" }, "Looking for your twin…");
+  const m = S.matches;
+  return h("div", null,
+    h("div", { class: "sec-h" }, h("h2", null, "Twin matches"), h("span", { class: "muted", text: "People whose details fit your twin's card, or whose twin card fits you." })),
+    m.twins.length ? h("div", { class: "cards" }, m.twins.map((it) => matchCard(it, true)))
+      : h("div", { class: "empty" }, h("p", { style: "margin-top:0" }, "No twin yet. Every new card is checked against yours, so check back. The more people join, the better your odds."), h("button", { class: "btn ghost small", onclick: share }, "Share Audiotwinie")),
+    h("div", { class: "sec-h" }, h("h2", null, "Near twins"), h("span", { class: "muted", text: "Closest taste by shared top artists and genre." })),
+    m.near.length ? h("div", { class: "cards" }, m.near.map((it) => matchCard(it, false)))
+      : h("div", { class: "empty", text: "Nobody shares your top artists yet. Adding more artists to your card widens the net." }));
+}
+
+// ---------- threads ----------
+async function loadThreads() {
+  try { S.threads = (await api("GET", "/api/threads")).threads; } catch {}
+}
+async function startThread(uid) {
+  try {
+    const { thread } = await api("POST", "/api/threads", { userId: uid });
+    upsertThread(thread);
+    S.tab = "inbox"; S.mobileOpen = true;
+    await openThread(thread.id);
+  } catch (e) { notice(e.message); }
+}
+function upsertThread(t) {
+  const i = S.threads.findIndex((x) => x.id === t.id);
+  if (i >= 0) S.threads[i] = t; else S.threads.push(t);
+  S.threads.sort((a, b) => new Date(b.lastAt) - new Date(a.lastAt));
+}
+async function openThread(id) {
+  S.openTid = id; S.msgs = []; S.mode = "text"; S.mobileOpen = true;
+  render();
+  try {
+    S.msgs = (await api("GET", `/api/threads/${id}/messages`)).messages;
+    const t = S.threads.find((x) => x.id === id);
+    if (t && t.unread) { t.unread = false; api("POST", `/api/threads/${id}/read`).catch(() => {}); }
+    render();
+    const m = document.querySelector(".msgs"); if (m) m.scrollTop = m.scrollHeight;
+  } catch (e) { notice(e.message); }
+}
+function renderInbox() {
+  if (!S.threads.length) return h("div", { class: "empty" }, h("p", null, "No chats yet. Find someone in Matches and say hi. They only see your nickname until you both reveal."), h("button", { class: "btn ghost", onclick: () => setTab("matches") }, "See my matches"));
+  if (!S.openTid || !S.threads.find((t) => t.id === S.openTid)) { S.openTid = null; if (matchMedia("(min-width:721px)").matches) setTimeout(() => openThread(S.threads[0].id)); }
+  const cur = S.threads.find((t) => t.id === S.openTid);
+  const list = h("div", { class: "tlist" }, S.threads.map((t) =>
+    h("button", { class: "titem", "aria-current": String(t.id === S.openTid), onclick: () => openThread(t.id) },
+      h("span", null, h("b", { text: t.other.handle }), t.unread ? h("span", { class: "dot", "aria-label": "unread" }) : null),
+      h("span", { class: "p", text: t.preview ? (t.lastFromMe ? "You: " : "") + t.preview : "No messages yet" }))));
+  return h("div", { class: "inbox" + (cur && S.mobileOpen ? " open" : "") }, list, cur ? renderThread(cur) : h("div", { class: "thread" }));
+}
+function revealBox(t) {
+  const oh = t.other.handle;
+  const hasContact = !!(S.profile && S.profile.contact);
+  const offer = (on) => api("POST", `/api/threads/${t.id}/reveal`, { reveal: on }).then((d) => { upsertThread(d.thread); render(); }).catch((e) => notice(e.message));
+  const needContact = hasContact ? null : h("span", { class: "muted small" }, "Add a private contact on ", h("button", { class: "linkbtn", onclick: () => setTab("card") }, "your card"), " first.");
+  if (t.theirContact !== null && t.theirContact !== undefined)
+    return h("div", { class: "reveal" }, h("b", null, "You both said yes. 🎉"), h("div", null, oh + "'s contact: ", h("span", { class: "contact", text: t.theirContact || "(they left it blank)" })));
+  if (t.iRevealed)
+    return h("div", { class: "reveal" }, h("span", null, "You offered to swap contacts. Yours stays hidden until " + oh + " says yes too."), h("div", null, h("button", { class: "linkbtn", onclick: () => offer(false) }, "Take it back")));
+  if (t.theyRevealed)
+    return h("div", { class: "reveal" }, h("span", null, oh + " wants to swap contacts. Say yes and you'll both see each other's."),
+      h("div", { class: "row" }, h("button", { class: "btn small", disabled: !hasContact, onclick: () => offer(true) }, "Yes, swap contacts"), needContact));
+  return h("div", { class: "reveal" }, h("span", null, "When it feels right, offer to swap contacts. Nothing is shared until you both agree."),
+    h("div", { class: "row" }, h("button", { class: "btn small ghost", disabled: !hasContact, onclick: () => offer(true) }, "Offer to swap contacts"), needContact));
+}
+function safetyMenu(t) {
+  return h("div", { class: "row small" },
+    h("button", { class: "linkbtn", onclick: () => blockUser(t) }, "Block"),
+    h("button", { class: "linkbtn", onclick: () => reportUser(t) }, "Report"));
+}
+function renderThread(t) {
+  const oh = t.other.handle;
+  const msgs = h("div", { class: "msgs", "aria-live": "polite" }, S.msgs.length ? S.msgs.map((m) => {
+    const mine = m.from === S.user.id;
+    if (m.kind === "song") return h("div", { class: "msg song" + (mine ? " mine" : "") }, "🎵 ", h("b", { text: m.title }), m.artist ? " · " + m.artist : "",
+      m.url ? h("div", null, h("a", { href: m.url, target: "_blank", rel: "noopener noreferrer nofollow" }, "Listen")) : null,
+      h("div", { class: "t", text: mine ? "You sent a song" : oh + " sent a song" }));
+    return h("div", { class: "msg" + (mine ? " mine" : "") }, h("span", { text: m.text }), h("div", { class: "t", text: mine ? "You" : oh }));
+  }) : h("p", { class: "muted", style: "margin:auto;text-align:center" }, t.startedByMe ? "Say hi. " + oh + " only sees your nickname." : oh + " opened a chat with you."));
+  const compose = h("form", { class: "compose", onsubmit: sendMsg },
+    h("div", { class: "mode" },
+      h("button", { type: "button", "aria-pressed": String(S.mode === "text"), onclick: () => { S.mode = "text"; render(); } }, "Message"),
+      h("button", { type: "button", "aria-pressed": String(S.mode === "song"), onclick: () => { S.mode = "song"; render(); } }, "🎵 Send a song")),
+    S.mode === "text"
+      ? h("div", { class: "row" }, h("input", { id: "msgtext", maxlength: 1000, placeholder: "Write a message", autocomplete: "off", "aria-label": "Message" }), h("button", { class: "btn small", type: "submit" }, "Send"))
+      : h("div", { class: "row" },
+          h("input", { id: "songtitle", maxlength: 100, placeholder: "Song title", "aria-label": "Song title", required: true }),
+          h("input", { id: "songartist", maxlength: 80, placeholder: "Artist", "aria-label": "Artist" }),
+          h("input", { id: "songurl", maxlength: 300, type: "url", placeholder: "Spotify link (optional)", "aria-label": "Spotify link" }),
+          h("button", { class: "btn small", type: "submit" }, "Send song")));
+  return h("div", { class: "thread" },
+    h("div", { class: "thead" },
+      h("div", { class: "row", style: "justify-content:space-between" },
+        h("div", { class: "row" }, h("button", { class: "linkbtn back", onclick: () => { S.mobileOpen = false; render(); } }, "‹ Chats"), h("h3", { text: oh })),
+        safetyMenu(t)),
+      chipsFor(t.other.self), revealBox(t)),
+    msgs, compose);
+}
+let sending = false;
+async function sendMsg(ev) {
+  ev.preventDefault();
+  if (sending || !S.openTid) return;
+  let body;
+  if (S.mode === "text") { const t = val("msgtext"); if (!t) return; body = { kind: "text", text: t }; }
+  else { const title = val("songtitle"); if (!title) return; body = { kind: "song", title, artist: val("songartist"), url: val("songurl") }; }
+  sending = true;
+  try {
+    const { message } = await api("POST", `/api/threads/${S.openTid}/messages`, body);
+    addMsg(S.openTid, message);
+    ["msgtext", "songtitle", "songartist", "songurl"].forEach((id) => { const e = $(id); if (e) e.value = ""; });
+    S.mode = "text"; notice(""); render();
+    const i = $("msgtext"); if (i) i.focus();
+  } catch (e) { notice(e.message); }
+  finally { sending = false; }
+}
+function addMsg(tid, m) {
+  if (tid !== S.openTid || S.msgs.some((x) => x.id === m.id)) return;
+  S.msgs.push(m);
+}
+function blockUser(t) {
+  const d = $("dlg");
+  d.replaceChildren(h("form", { method: "dialog" },
+    h("h2", null, "Block " + t.other.handle + "?"),
+    h("p", null, "You won't see each other in matches, and this chat disappears for both of you."),
+    h("div", { class: "row" }, h("button", { class: "btn danger", value: "yes" }, "Block"), h("button", { class: "btn ghost", value: "no" }, "Cancel"))));
+  d.onclose = async () => {
+    if (d.returnValue !== "yes") return;
+    try { await api("POST", "/api/block", { userId: t.other.id }); toast("Blocked"); await afterBlock(); } catch (e) { notice(e.message); }
+  };
+  d.showModal();
+}
+function reportUser(t) {
+  const d = $("dlg");
+  d.replaceChildren(h("form", { method: "dialog" },
+    h("h2", null, "Report " + t.other.handle),
+    h("p", { class: "muted", style: "margin:0" }, "We'll review it. Reporting also blocks them."),
+    h("label", { for: "rreason" }, "What's wrong?", h("select", { id: "rreason" },
+      [["spam", "Spam or scam"], ["harassment", "Harassment or hate"], ["inappropriate", "Sexual or inappropriate"], ["underage", "Seems under 18"], ["impersonation", "Pretending to be someone"], ["other", "Something else"]]
+        .map(([v, l]) => h("option", { value: v }, l)))),
+    h("label", { for: "rdetails" }, "Details (optional)", h("textarea", { id: "rdetails", rows: 3, maxlength: 1000 })),
+    h("div", { class: "row" }, h("button", { class: "btn danger", value: "yes" }, "Report and block"), h("button", { class: "btn ghost", value: "no" }, "Cancel"))));
+  d.onclose = async () => {
+    if (d.returnValue !== "yes") return;
+    try { await api("POST", "/api/report", { userId: t.other.id, threadId: t.id, reason: $("rreason").value, details: $("rdetails").value }); toast("Reported. Thanks for keeping it friendly."); await afterBlock(); }
+    catch (e) { notice(e.message); }
+  };
+  d.showModal();
+}
+async function afterBlock() {
+  S.openTid = null; S.msgs = []; S.mobileOpen = false;
+  await loadThreads(); loadMatches(); render();
+}
+
+// ---------- live updates ----------
+let wsDelay = 1000;
+function connectWs() {
+  if (S.ws) return;
+  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+  S.ws = ws;
+  ws.onopen = () => { if (wsDelay > 1000) { loadThreads().then(render); if (S.openTid) openThread(S.openTid); } wsDelay = 1000; };
+  ws.onmessage = (ev) => {
+    let d; try { d = JSON.parse(ev.data); } catch { return; }
+    if (d.type === "message") {
+      addMsg(d.threadId, d.message);
+      if (d.threadId === S.openTid && S.tab === "inbox" && !document.hidden && d.message.from !== S.user.id) api("POST", `/api/threads/${d.threadId}/read`).catch(() => {});
+      render();
+    } else if (d.type === "thread") {
+      if (d.thread.id === S.openTid && S.tab === "inbox" && !document.hidden) d.thread.unread = false;
+      upsertThread(d.thread); render();
+      if (d.thread.unread && document.hidden) document.title = "(new) Audiotwinie";
+    } else if (d.type === "refresh") {
+      loadThreads().then(() => { if (!S.threads.find((t) => t.id === S.openTid)) { S.openTid = null; S.msgs = []; } render(); });
+      loadMatches();
+    }
+  };
+  ws.onclose = (ev) => {
+    S.ws = null;
+    if (ev.code === 4001) { location.href = "/"; return; }
+    setTimeout(connectWs, wsDelay);
+    wsDelay = Math.min(wsDelay * 2, 30000);
+  };
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    document.title = "Audiotwinie · meet your Wrapped audio twin";
+    const t = S.threads.find((x) => x.id === S.openTid);
+    if (t && t.unread && S.tab === "inbox") { t.unread = false; api("POST", `/api/threads/${t.id}/read`).catch(() => {}); render(); }
+  }
+});
+
+// ---------- admin ----------
+async function loadAdmin() {
+  try { S.reports = await api("GET", "/api/admin/reports"); render(); } catch (e) { notice(e.message); }
+}
+function renderAdmin() {
+  if (!S.reports) return h("p", { class: "muted" }, "Loading…");
+  const st = S.reports.stats;
+  const act = (id, action) => api("POST", `/api/admin/reports/${id}`, { action }).then(loadAdmin).catch((e) => notice(e.message));
+  return h("div", null,
+    h("p", { class: "muted" }, `${st.users} accounts · ${st.cards} cards · ${st.chats} chats · ${st.messages} messages · ${st.reveals} mutual reveals`),
+    S.reports.reports.length ? h("table", null,
+      h("tr", null, ["When", "Reported", "Reason", "Details", ""].map((x) => h("th", { text: x }))),
+      S.reports.reports.map((r) => h("tr", null,
+        h("td", { text: new Date(r.created_at).toLocaleString() }),
+        h("td", null, h("b", { text: r.reported_handle || "(no card)" }), h("div", { class: "muted", text: r.reported_email || "" }), h("div", { class: "muted", text: `reported ${r.times_reported}×` + (r.reported_banned ? " · banned" : "") })),
+        h("td", { text: r.reason }), h("td", { text: r.details }),
+        h("td", null, h("div", { class: "row" }, h("button", { class: "btn small danger", onclick: () => act(r.id, "ban") }, "Ban"), h("button", { class: "btn small ghost", onclick: () => act(r.id, "dismiss") }, "Dismiss"))))))
+      : h("div", { class: "empty", text: "No open reports." }));
+}
+
+boot();

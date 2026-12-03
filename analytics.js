@@ -59,6 +59,9 @@ const FUNNEL = [
   ["message", "Messages sent"],
   ["song", "Songs swapped"],
   ["room", "Room messages"],
+  ["circle", "Circle joins"],
+  ["circle_msg", "Circle messages"],
+  ["circle_song", "Circle playlist songs"],
   ["reveal", "Mutual reveals"],
 ];
 

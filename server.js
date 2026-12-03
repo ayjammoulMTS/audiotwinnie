@@ -578,6 +578,128 @@ app.post("/api/rooms/:key/messages", wrap(async (req, res) => {
   res.json({ message: msg });
 }));
 
+// ---------- taste circles ----------
+// Small groups (up to 8) of people with overlapping top artists/genre. One active circle per person.
+const CIRCLE_MAX = 8;
+async function activeCircleId(uid) {
+  const { rows } = await q(`SELECT circle_id FROM circle_members WHERE user_id = $1 AND left_at IS NULL ORDER BY joined_at DESC LIMIT 1`, [uid]);
+  return rows[0] ? Number(rows[0].circle_id) : null;
+}
+async function circleOut(cid, uid) {
+  const { rows } = await q(`SELECT cm.user_id, cm.revealed, p.handle, p.artists, p.artists_norm, p.genre, p.contact
+    FROM circle_members cm JOIN profiles p ON p.user_id = cm.user_id JOIN users us ON us.id = cm.user_id AND NOT us.banned
+    WHERE cm.circle_id = $1 AND cm.left_at IS NULL ORDER BY cm.joined_at`, [cid]);
+  const blocked = new Set((await q(`SELECT blocked AS x FROM blocks WHERE blocker = $1 UNION SELECT blocker FROM blocks WHERE blocked = $1`, [uid])).rows.map((r) => String(r.x)));
+  const me = rows.find((r) => String(r.user_id) === String(uid));
+  const counts = {}, names = {};
+  for (const r of rows) (r.artists || []).forEach((a) => { const k = M.norm(a); counts[k] = (counts[k] || 0) + 1; names[k] = names[k] || a; });
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).filter(([, n]) => n > 1 || rows.length === 1).slice(0, 3).map(([k]) => names[k]);
+  const mine = new Set((me && me.artists_norm) || []);
+  return {
+    id: cid, max: CIRCLE_MAX, top,
+    iRevealed: !!(me && me.revealed),
+    members: rows.map((r) => ({
+      id: Number(r.user_id), handle: r.handle, me: String(r.user_id) === String(uid), blocked: blocked.has(String(r.user_id)),
+      shared: (r.artists || []).filter((a) => mine.has(M.norm(a))).slice(0, 4),
+      revealed: r.revealed, contact: r.revealed && me && me.revealed && String(r.user_id) !== String(uid) ? r.contact || "" : undefined,
+    })),
+  };
+}
+function circleMembersOnline(cid) { return q(`SELECT user_id FROM circle_members WHERE circle_id = $1 AND left_at IS NULL`, [cid]).then((r) => r.rows.map((x) => x.user_id)); }
+function circleMsgOut(r) { return { id: Number(r.id), from: Number(r.from_id), handle: r.handle || "someone", kind: r.kind, text: r.body, title: r.song_title, artist: r.song_artist, url: r.song_url, at: r.created_at }; }
+
+app.get("/api/circle", wrap(async (req, res) => {
+  const u = needAdult(req);
+  const cid = await activeCircleId(u.id);
+  res.json({ circle: cid ? await circleOut(cid, u.id) : null });
+}));
+app.post("/api/circle/join", wrap(async (req, res) => {
+  const u = needAdult(req);
+  const me = await getProfile(u.id);
+  if (!me) throw bad("Save your card first.");
+  if (await activeCircleId(u.id)) throw bad("You're already in a circle. Leave it first to join another.");
+  rl(`circlejoin:${u.id}`, 6, 86400_000, "You've switched circles a lot today. Try again tomorrow.");
+  const invite = Number(req.body && req.body.invite) || null;
+  // Candidate open circles: not full, no blocks either way, not one I left.
+  const { rows } = await q(`
+    SELECT c.id, count(DISTINCT cm.user_id)::int AS n,
+      array_agg(DISTINCT a) FILTER (WHERE a IS NOT NULL) AS artists,
+      array_agg(DISTINCT lower(p.genre)) FILTER (WHERE p.genre <> '') AS genres
+    FROM circles c
+    JOIN circle_members cm ON cm.circle_id = c.id AND cm.left_at IS NULL
+    JOIN users us ON us.id = cm.user_id AND NOT us.banned
+    JOIN profiles p ON p.user_id = cm.user_id
+    LEFT JOIN LATERAL unnest(p.artists_norm) a ON true
+    WHERE NOT EXISTS (SELECT 1 FROM circle_members x WHERE x.circle_id = c.id AND x.user_id = $1)
+      AND NOT EXISTS (SELECT 1 FROM circle_members x JOIN blocks b ON (b.blocker = $1 AND b.blocked = x.user_id) OR (b.blocked = $1 AND b.blocker = x.user_id)
+                      WHERE x.circle_id = c.id AND x.left_at IS NULL)
+      ${invite ? "AND c.id = $2" : ""}
+    GROUP BY c.id HAVING count(DISTINCT cm.user_id) < ${CIRCLE_MAX}`, invite ? [u.id, invite] : [u.id]);
+  const mine = new Set(me.artists_norm || []), g = (me.genre || "").toLowerCase();
+  let best = null, bestScore = 0;
+  for (const c of rows) {
+    const shared = (c.artists || []).filter((a) => mine.has(a)).length;
+    const score = invite ? 1 : shared * 10 + ((g && (c.genres || []).includes(g)) ? 4 : 0) + c.n;
+    if ((invite || shared > 0 || (g && (c.genres || []).includes(g))) && score > bestScore) { best = c; bestScore = score; }
+  }
+  if (invite && !best) throw bad("That circle is full or no longer open. We'll find you another one.");
+  let cid = best ? Number(best.id) : Number((await q(`INSERT INTO circles DEFAULT VALUES RETURNING id`)).rows[0].id);
+  await q(`INSERT INTO circle_members (circle_id, user_id) VALUES ($1,$2) ON CONFLICT (circle_id, user_id) DO UPDATE SET left_at = NULL, joined_at = now()`, [cid, u.id]);
+  A.track("circle", req, { userId: u.id, path: best ? "joined" : "started" });
+  sendTo(await circleMembersOnline(cid), { type: "circle" });
+  res.json({ circle: await circleOut(cid, u.id) });
+}));
+async function myCircle(req) {
+  const u = needAdult(req);
+  const cid = await activeCircleId(u.id);
+  if (!cid) throw new HttpError(404, "You're not in a circle.");
+  return { u, cid };
+}
+app.post("/api/circle/leave", wrap(async (req, res) => {
+  const { u, cid } = await myCircle(req);
+  await q(`UPDATE circle_members SET left_at = now(), revealed = false WHERE circle_id = $1 AND user_id = $2`, [cid, u.id]);
+  sendTo(await circleMembersOnline(cid), { type: "circle" });
+  res.json({ ok: true });
+}));
+app.post("/api/circle/reveal", wrap(async (req, res) => {
+  const { u, cid } = await myCircle(req);
+  const on = !!req.body.reveal;
+  if (on) { const p = await getProfile(u.id); if (!p || !p.contact) throw bad("Add a private contact on your card first."); }
+  await q(`UPDATE circle_members SET revealed = $3 WHERE circle_id = $1 AND user_id = $2`, [cid, u.id, on]);
+  sendTo(await circleMembersOnline(cid), { type: "circle" });
+  res.json({ circle: await circleOut(cid, u.id) });
+}));
+app.get("/api/circle/messages", wrap(async (req, res) => {
+  const { u, cid } = await myCircle(req);
+  const { rows } = await q(`SELECT m.*, p.handle FROM circle_messages m LEFT JOIN profiles p ON p.user_id = m.from_id
+    JOIN users us ON us.id = m.from_id AND NOT us.banned
+    WHERE m.circle_id = $1 AND ${BLOCK_SQL("$2::bigint", "m.from_id")} ORDER BY m.id DESC LIMIT 150`, [cid, u.id]);
+  res.json({ messages: rows.reverse().map(circleMsgOut) });
+}));
+app.post("/api/circle/messages", wrap(async (req, res) => {
+  const { u, cid } = await myCircle(req);
+  rl(`circlemsg:${u.id}`, 15, 60_000, "You're sending messages fast. Wait a few seconds.");
+  rl(`circlemsgday:${u.id}`, 600, 86400_000, "Daily message limit reached. Try again tomorrow.");
+  const kind = req.body.kind === "song" ? "song" : "text";
+  let vals;
+  if (kind === "song") {
+    const title = str(req.body.title, 100, { required: true, name: "Song title" });
+    vals = [cid, u.id, "song", "", title, str(req.body.artist, 80, { name: "Artist" }), musicUrl(req.body.url) || null];
+  } else {
+    const body = str(req.body.text, 1000, { required: true, name: "Message" });
+    if ((body.match(/https?:\/\/\S+/gi) || []).some((l) => !MUSIC_LINK.test(l))) throw bad("Only music links are allowed in circles. Use “Add a song” for tracks.");
+    vals = [cid, u.id, "text", body, null, null, null];
+  }
+  const { rows } = await q(`INSERT INTO circle_messages (circle_id, from_id, kind, body, song_title, song_artist, song_url) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`, vals);
+  const p = await getProfile(u.id);
+  const msg = circleMsgOut({ ...rows[0], handle: p && p.handle });
+  A.track(kind === "song" ? "circle_song" : "circle_msg", req, { userId: u.id });
+  const members = await circleMembersOnline(cid);
+  const ok = (await q(`SELECT x AS id FROM unnest($1::bigint[]) x WHERE ${BLOCK_SQL("x", "$2::bigint")}`, [members, u.id])).rows.map((r) => r.id);
+  sendTo(ok, { type: "circlemsg", circle: cid, message: msg });
+  res.json({ message: msg });
+}));
+
 // ---------- admin ----------
 function needAdmin(req) {
   const u = needUser(req);

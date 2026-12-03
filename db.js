@@ -128,6 +128,29 @@ CREATE TABLE IF NOT EXISTS room_messages (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS room_messages_room_id ON room_messages(room, id DESC);
+CREATE TABLE IF NOT EXISTS circles (
+  id BIGSERIAL PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS circle_members (
+  circle_id BIGINT NOT NULL REFERENCES circles(id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  left_at TIMESTAMPTZ,
+  revealed BOOLEAN NOT NULL DEFAULT false,
+  PRIMARY KEY (circle_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS circle_members_user ON circle_members(user_id) WHERE left_at IS NULL;
+CREATE TABLE IF NOT EXISTS circle_messages (
+  id BIGSERIAL PRIMARY KEY,
+  circle_id BIGINT NOT NULL REFERENCES circles(id) ON DELETE CASCADE,
+  from_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'text',
+  body TEXT NOT NULL DEFAULT '',
+  song_title TEXT, song_artist TEXT, song_url TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS circle_messages_circle ON circle_messages(circle_id, id DESC);
 `;
 
 async function migrate() {

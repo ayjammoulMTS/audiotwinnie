@@ -132,6 +132,7 @@ async function boot() {
   const params = new URLSearchParams(location.search);
   if (!params.get("login")) trackView();
   const login = params.get("login");
+  if (params.get("circle")) { try { localStorage.setItem("at_circle", params.get("circle")); } catch {} history.replaceState(null, "", "/"); }
   if (params.get("share")) { try { localStorage.setItem("at_share", "1"); } catch {} history.replaceState(null, "", "/"); }
   if (login) {
     history.replaceState(null, "", "/");
@@ -155,6 +156,8 @@ async function loadMe() {
   if (S.profile) loadMatches();
   render();
   let wantShare = false; try { wantShare = localStorage.getItem("at_share") === "1"; } catch {}
+  let inv = null; try { inv = localStorage.getItem("at_circle"); } catch {}
+  if (inv && S.profile) { try { localStorage.removeItem("at_circle"); } catch {} joinCircle(Number(inv)).then(() => { S.openRoom = "__circle"; S.roomMobile = true; setTab("rooms"); }); }
   if (wantShare && S.profile) { try { localStorage.removeItem("at_share"); } catch {} openShareCard(false); }
 }
 
@@ -213,7 +216,7 @@ function setTab(t) {
   S.tab = t;
   if (t === "matches") loadMatches();
   if (t === "admin") loadAdmin();
-  if (t === "rooms") loadRooms();
+  if (t === "rooms") { loadRooms(); loadCircle(); }
   render();
 }
 function render() {
@@ -227,7 +230,7 @@ function render() {
   const unread = S.threads.filter((t) => t.unread).length;
   const tab = (id, label, n) => h("button", { class: "tab", role: "tab", "aria-selected": String(S.tab === id), onclick: () => setTab(id) }, label, n ? h("span", { class: "n", text: n }) : null);
   const nav = h("nav", { class: "tabs", role: "tablist" },
-    tab("card", "Your card"), tab("matches", "Matches", nMatches), tab("rooms", "Rooms", S.roomUnread ? S.roomUnread.size : 0), tab("inbox", "Inbox", unread),
+    tab("card", "Your card"), tab("matches", "Matches", nMatches), tab("rooms", "Groups", (S.roomUnread ? S.roomUnread.size : 0) + (S.circleUnread ? 1 : 0)), tab("inbox", "Inbox", unread),
     S.user.admin ? tab("admin", "Stats") : null);
   let view;
   if (S.tab === "card") view = renderCard();
@@ -572,7 +575,7 @@ function reportUser(t, extra) {
 }
 async function afterBlock() {
   S.openTid = null; S.msgs = []; S.mobileOpen = false;
-  if (S.openRoom) openRoom(S.openRoom, true);
+  if (S.openRoom === "__circle") { loadCircle(); loadCircleMsgs(); } else if (S.openRoom) openRoom(S.openRoom, true);
   await loadThreads(); loadMatches(); render();
 }
 
@@ -593,13 +596,19 @@ function connectWs() {
       if (d.thread.id === S.openTid && S.tab === "inbox" && !document.hidden) d.thread.unread = false;
       upsertThread(d.thread); render();
       if (d.thread.unread && document.hidden) document.title = "(new) Audiotwinie";
+    } else if (d.type === "circle") {
+      loadCircle();
+    } else if (d.type === "circlemsg") {
+      if (S.openRoom === "__circle" && S.tab === "rooms") { if (!(S.circleMsgs || []).find((m) => m.id === d.message.id)) (S.circleMsgs = S.circleMsgs || []).push(d.message); }
+      else if (d.message.from !== S.user.id) S.circleUnread = true;
+      render();
     } else if (d.type === "room") {
       if (d.room === S.openRoom && S.tab === "rooms") { if (!S.roomMsgs.find((m) => m.id === d.message.id)) S.roomMsgs.push(d.message); }
       else if (d.message.from !== S.user.id) { S.roomUnread = S.roomUnread || new Set(); S.roomUnread.add(d.room); }
       const r = (S.rooms || []).find((x) => x.key === d.room); if (r) { r.last = d.message; r.today = (r.today || 0) + 1; }
       render();
     } else if (d.type === "refresh") {
-      if (S.openRoom) openRoom(S.openRoom, true);
+      if (S.openRoom === "__circle") { loadCircle(); loadCircleMsgs(); } else if (S.openRoom) openRoom(S.openRoom, true);
       loadThreads().then(() => { if (!S.threads.find((t) => t.id === S.openTid)) { S.openTid = null; S.msgs = []; } render(); });
       loadMatches();
     }
@@ -625,6 +634,7 @@ async function loadRooms() {
   try { S.rooms = (await api("GET", "/api/rooms")).rooms; if (S.tab === "rooms") render(); } catch (e) { notice(e.message); }
 }
 async function openRoom(key, quiet) {
+  if (key === "__circle") { S.openRoom = key; S.roomMobile = true; S.circleUnread = false; render(); loadCircle(); loadCircleMsgs(); return; }
   if (!quiet) { S.openRoom = key; S.roomMsgs = []; S.roomMobile = true; if (S.roomUnread) S.roomUnread.delete(key); render(); }
   try { const d = await api("GET", `/api/rooms/${encodeURIComponent(key)}/messages`); if (S.openRoom === key) { S.roomMsgs = d.messages; render(); } }
   catch (e) { notice(e.message); }
@@ -657,17 +667,24 @@ function renderRooms() {
   if (!S.profile) return h("div", { class: "empty" }, h("p", null, "Save your card first, then join rooms for your top artists."), h("button", { class: "btn", onclick: () => setTab("card") }, "Fill in my card"));
   if (!S.rooms) return h("p", { class: "muted" }, "Loading rooms…");
   if (!S.rooms.length) return h("div", { class: "empty" }, h("p", null, "Rooms are group chats for fans of the same artist. Add your top artists to your card to join."), h("button", { class: "btn", onclick: () => setTab("card") }, "Add my top artists"));
-  if (!S.openRoom || !S.rooms.find((r) => r.key === S.openRoom)) { S.openRoom = null; if (matchMedia("(min-width:721px)").matches) setTimeout(() => openRoom(S.rooms[0].key)); }
+  if (S.openRoom !== "__circle" && (!S.openRoom || !S.rooms.find((r) => r.key === S.openRoom))) { S.openRoom = null; if (matchMedia("(min-width:721px)").matches) setTimeout(() => openRoom("__circle")); }
   const cur = S.rooms.find((r) => r.key === S.openRoom);
   const list = h("div", { class: "tlist" },
-    h("p", { class: "muted small", style: "margin:4px 4px 8px" }, "Group chats for fans of your top artists. Nicknames only."),
+    h("p", { class: "muted small", style: "margin:4px 4px 6px" }, "Your circle"),
+    h("button", { class: "titem circle-item", "aria-current": String(S.openRoom === "__circle"), onclick: () => openRoom("__circle") },
+      h("span", { class: "av sm circ", "aria-hidden": "true" }),
+      h("span", { class: "tx" },
+        h("span", null, h("b", { text: "Taste circle" }), S.circleUnread ? h("span", { class: "dot", "aria-label": "new messages" }) : null),
+        h("span", { class: "p", text: S.circle ? S.circle.members.length + " of " + S.circle.max + " · " + (S.circle.top.join(", ") || "just started") : "A small group of near twins. Tap to join." }))),
+    h("p", { class: "muted small", style: "margin:14px 4px 6px" }, "Artist rooms · open to every fan"),
     S.rooms.map((r) => h("button", { class: "titem", "aria-current": String(r.key === S.openRoom), onclick: () => openRoom(r.key) },
       h("span", { class: "av sm room", "aria-hidden": "true", text: "♫" }),
       h("span", { class: "tx" },
         h("span", null, h("b", { text: r.name }), S.roomUnread && S.roomUnread.has(r.key) ? h("span", { class: "dot", "aria-label": "new messages" }) : null),
         h("span", { class: "p", text: r.members + (r.members === 1 ? " fan" : " fans") + (r.last ? " · " + r.last.handle + ": " + r.last.text : " · no messages yet") })))));
   let view = h("div", { class: "thread" });
-  if (cur) {
+  if (S.openRoom === "__circle") view = renderCircle();
+  else if (cur) {
     const msgs = h("div", { class: "msgs", "aria-live": "polite" }, S.roomMsgs && S.roomMsgs.length ? S.roomMsgs.map((m) => {
       const mine = m.from === S.user.id;
       return mine ? h("div", { class: "msg mine" }, h("span", { text: m.text }), h("div", { class: "t", text: "You" }))
@@ -681,7 +698,119 @@ function renderRooms() {
       h("form", { class: "compose", onsubmit: sendRoomMsg },
         h("div", { class: "row" }, h("input", { id: "roomtext", maxlength: 500, placeholder: "Message the " + cur.name + " room", autocomplete: "off", "aria-label": "Message" }), h("button", { class: "btn small", type: "submit" }, "Send"))));
   }
-  return h("div", { class: "inbox" + (cur && S.roomMobile ? " open" : "") }, list, view);
+  return h("div", { class: "inbox" + ((cur || S.openRoom === "__circle") && S.roomMobile ? " open" : "") }, list, view);
+}
+
+// ---------- taste circles ----------
+async function loadCircle() {
+  if (!S.profile) return;
+  try { S.circle = (await api("GET", "/api/circle")).circle; S.circleLoaded = true; if (S.tab === "rooms") render(); } catch (e) { if (e.status !== 429) notice(e.message); }
+}
+async function loadCircleMsgs() {
+  if (!S.circle) { S.circleMsgs = []; return; }
+  try { S.circleMsgs = (await api("GET", "/api/circle/messages")).messages; if (S.tab === "rooms") render(); } catch (e) { if (e.status !== 404) notice(e.message); }
+}
+async function joinCircle(invite) {
+  try { S.circle = (await api("POST", "/api/circle/join", invite ? { invite } : {})).circle; S.circleMsgs = []; render(); loadCircleMsgs(); }
+  catch (e) { notice(e.message); if (invite) return joinCircle(); }
+}
+async function sendCircleMsg(ev) {
+  ev.preventDefault();
+  let body;
+  if (S.circleMode === "song") { const title = val("ctitle"); if (!title) return; body = { kind: "song", title, artist: val("cartist"), url: val("curl") }; }
+  else { const text = val("ctext"); if (!text) return; body = { kind: "text", text }; }
+  try {
+    const { message } = await api("POST", "/api/circle/messages", body);
+    if (!(S.circleMsgs || []).find((m) => m.id === message.id)) (S.circleMsgs = S.circleMsgs || []).push(message);
+    ["ctext", "ctitle", "cartist", "curl"].forEach((id) => { const e = $(id); if (e) e.value = ""; });
+    S.circleMode = "text"; notice(""); render();
+  } catch (e) { notice(e.message); }
+}
+function circleMember(m) {
+  if (m.me) return;
+  const d = $("dlg"), t = { id: null, other: { id: m.id, handle: m.handle } };
+  d.replaceChildren(h("form", { method: "dialog" },
+    h("div", { class: "row" }, avatar(m.handle), h("h2", { style: "margin:0", text: m.handle })),
+    m.shared && m.shared.length ? h("p", { class: "muted", style: "margin:0" }, "You both love ", h("b", { text: m.shared.join(", ") })) : null,
+    h("button", { class: "btn", value: "hi" }, "Say hi privately"),
+    h("div", { class: "row" }, h("button", { class: "btn ghost small", value: "block" }, "Block"), h("button", { class: "btn ghost small", value: "report" }, "Report"), h("button", { class: "linkbtn", value: "" }, "Cancel"))));
+  d.onclose = () => {
+    const v = d.returnValue; d.onclose = null;
+    if (v === "hi") startThread(m.id);
+    else if (v === "block") setTimeout(() => blockUser(t));
+    else if (v === "report") setTimeout(() => reportUser(t, "[taste circle " + S.circle.id + "]"));
+  };
+  d.returnValue = ""; d.showModal();
+}
+function leaveCircle() {
+  const d = $("dlg");
+  d.replaceChildren(h("form", { method: "dialog" }, h("h2", null, "Leave this circle?"),
+    h("p", null, "You'll stop seeing its chat and playlist. You can join a new circle afterwards."),
+    h("div", { class: "row" }, h("button", { class: "btn danger", value: "yes" }, "Leave"), h("button", { class: "btn ghost", value: "no" }, "Stay"))));
+  d.onclose = async () => { if (d.returnValue !== "yes") return; try { await api("POST", "/api/circle/leave"); S.circle = null; S.circleMsgs = []; render(); } catch (e) { notice(e.message); } };
+  d.showModal();
+}
+async function inviteCircle() {
+  const url = location.origin + "/?circle=" + S.circle.id + "&s=circle";
+  const text = "Join my taste circle on Audiotwinie: a small group chat + shared playlist for people with the same music taste.";
+  try { if (navigator.share) await navigator.share({ title: "Audiotwinie", text, url }); else { await navigator.clipboard.writeText(url); toast("Invite link copied"); } } catch {}
+}
+function renderCircle() {
+  const back = h("button", { class: "linkbtn back", "aria-label": "Back to groups", onclick: () => { S.roomMobile = false; render(); } }, "‹");
+  if (!S.circleLoaded) return h("div", { class: "thread" }, h("p", { class: "muted", style: "margin:auto" }, "Loading…"));
+  const c = S.circle;
+  if (!c) return h("div", { class: "thread room" },
+    h("div", { class: "thead" }, h("div", { class: "who" }, back, h("h3", null, "Taste circles"))),
+    h("div", { class: "circle-intro" },
+      h("span", { class: "circ big", "aria-hidden": "true" }),
+      h("h2", null, "Your own little group of near twins"),
+      h("p", { class: "muted" }, "We put you in a small circle (up to 8 people) who share your top artists. You get a group chat and a shared playlist. Nicknames only, and you can leave any time."),
+      h("button", { class: "btn", onclick: () => joinCircle() }, "Find my circle")));
+  const songs = (S.circleMsgs || []).filter((m) => m.kind === "song");
+  const tabs = h("div", { class: "mode" },
+    h("button", { type: "button", "aria-pressed": String(S.circleView !== "playlist"), onclick: () => { S.circleView = "chat"; render(); } }, "Chat"),
+    h("button", { type: "button", "aria-pressed": String(S.circleView === "playlist"), onclick: () => { S.circleView = "playlist"; render(); } }, "Playlist (" + songs.length + ")"));
+  const members = h("div", { class: "cmembers" }, c.members.map((m) =>
+    h("button", { class: "cmember" + (m.me ? " me" : ""), disabled: m.me, onclick: () => circleMember(m), title: m.me ? "You" : "Say hi, block or report" },
+      avatar(m.handle, true), h("span", { text: m.me ? "You" : m.handle }), m.revealed ? h("i", { class: "rv", title: "Shared contact", text: "•" }) : null)),
+    c.members.length < c.max ? h("button", { class: "cmember add", onclick: inviteCircle }, h("span", { text: "+ Invite" })) : null);
+  const revealed = c.members.filter((m) => !m.me && m.contact !== undefined);
+  const hasContact = !!(S.profile && S.profile.contact);
+  const reveal = h("div", { class: "reveal" },
+    c.iRevealed
+      ? h("span", null, "Your contact is shared with this circle. ", h("button", { class: "linkbtn", onclick: () => api("POST", "/api/circle/reveal", { reveal: false }).then((d) => { S.circle = d.circle; render(); }) }, "Stop sharing"))
+      : h("span", null, "Contacts stay hidden. Share yours and you'll see everyone else who shared theirs. ",
+          h("button", { class: "linkbtn", disabled: !hasContact, onclick: () => api("POST", "/api/circle/reveal", { reveal: true }).then((d) => { S.circle = d.circle; render(); }).catch((e) => notice(e.message)) }, hasContact ? "Share my contact" : "Add a contact on your card first")),
+    revealed.length ? h("div", null, revealed.map((m) => h("div", null, m.handle + ": ", h("span", { class: "contact", text: m.contact || "(left blank)" })))) : null);
+  const msgView = S.circleView === "playlist"
+    ? h("div", { class: "msgs" }, songs.length ? songs.slice().reverse().map((m) => {
+        const inner = [h("span", { class: "art", text: "♫" }), h("span", { class: "meta" }, h("b", { text: m.title }), h("span", { text: (m.artist ? m.artist + " · " : "") + "added by " + (m.from === S.user.id ? "you" : m.handle) })), m.url ? h("span", { class: "play", "aria-hidden": "true", text: "▶" }) : null];
+        return m.url ? h("a", { class: "track", href: m.url, target: "_blank", rel: "noopener noreferrer nofollow" }, inner) : h("div", { class: "track" }, inner);
+      }) : h("p", { class: "muted", style: "margin:auto;text-align:center" }, "No songs yet. Add the first one to your circle's playlist."))
+    : h("div", { class: "msgs", "aria-live": "polite" }, (S.circleMsgs || []).length ? S.circleMsgs.map((m) => {
+        const mine = m.from === S.user.id;
+        const who = mine ? null : h("button", { class: "linkbtn who-btn", onclick: () => { const mm = c.members.find((x) => x.id === m.from); if (mm) circleMember(mm); } }, m.handle);
+        if (m.kind === "song") {
+          const inner = [h("span", { class: "art", text: "♫" }), h("span", { class: "meta" }, h("b", { text: m.title }), h("span", { text: (m.artist ? m.artist + " · " : "") + (mine ? "you added" : m.handle + " added") }))];
+          return m.url ? h("a", { class: "track" + (mine ? " mine" : ""), href: m.url, target: "_blank", rel: "noopener noreferrer nofollow" }, inner) : h("div", { class: "track" + (mine ? " mine" : "") }, inner);
+        }
+        return mine ? h("div", { class: "msg mine" }, h("span", { text: m.text }), h("div", { class: "t", text: "You" })) : h("div", { class: "msg" }, who, h("span", { text: m.text }));
+      }) : h("p", { class: "muted", style: "margin:auto;text-align:center" }, c.members.length > 1 ? "Say hi to your circle 👋" : "You started this circle. New people with your taste get added as they join. Invite friends to fill it faster."));
+  const compose = h("form", { class: "compose", onsubmit: sendCircleMsg },
+    h("div", { class: "mode" },
+      h("button", { type: "button", "aria-pressed": String(S.circleMode !== "song"), onclick: () => { S.circleMode = "text"; render(); } }, "Message"),
+      h("button", { type: "button", "aria-pressed": String(S.circleMode === "song"), onclick: () => { S.circleMode = "song"; render(); } }, "♫ Add a song")),
+    S.circleMode === "song"
+      ? h("div", { class: "row" }, h("input", { id: "ctitle", maxlength: 100, placeholder: "Song title", required: true, "aria-label": "Song title" }), h("input", { id: "cartist", maxlength: 80, placeholder: "Artist", "aria-label": "Artist" }), h("input", { id: "curl", maxlength: 300, type: "url", placeholder: "Link (optional)", "aria-label": "Link" }), h("button", { class: "btn small", type: "submit" }, "Add"))
+      : h("div", { class: "row" }, h("input", { id: "ctext", maxlength: 1000, placeholder: "Message your circle", autocomplete: "off", "aria-label": "Message" }), h("button", { class: "btn small", type: "submit" }, "Send")));
+  return h("div", { class: "thread room" },
+    h("div", { class: "thead" },
+      h("div", { class: "trow" },
+        h("div", { class: "who" }, back, h("span", { class: "av sm circ", "aria-hidden": "true" }),
+          h("div", null, h("h3", null, "Your taste circle"), h("span", { class: "muted small", text: c.members.length + " of " + c.max + (c.top.length ? " · " + c.top.join(", ") : "") }))),
+        h("div", { class: "row small" }, h("button", { class: "linkbtn", onclick: inviteCircle }, "Invite"), h("button", { class: "linkbtn", onclick: leaveCircle }, "Leave"))),
+      members, reveal, tabs),
+    msgView, compose);
 }
 
 // ---------- admin ----------

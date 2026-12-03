@@ -616,7 +616,11 @@ function nudgeView() {
   return h("div", { class: "sharebar", style: "margin-bottom:20px" },
     h("div", null, h("b", null, "Share-your-card email"),
       h("span", { class: "muted", text: n.running ? "Sending now…" : n.pending ? `${n.pending} card owners haven't had it yet.` : "Everyone with a card has had it." })),
-    n.pending && !n.running && n.emailReady ? h("button", { class: "btn small", onclick: send }, `Email ${n.pending} people`) : null);
+    h("div", { class: "row", style: "flex-wrap:wrap;gap:8px" },
+      h("input", { id: "ntestto", type: "email", placeholder: "Send a test to…", style: "max-width:220px" }),
+      h("input", { id: "ntestas", type: "email", placeholder: "As user (email, optional)", style: "max-width:220px" }),
+      h("button", { class: "btn small ghost", onclick: async () => { try { const r = await api("POST", "/api/admin/share-nudge/test", { to: val("ntestto"), as: val("ntestas") }); toast("Test sent" + (r.handle ? " as " + r.handle : "")); } catch (e) { notice(e.message); } } }, "Send test"),
+      n.pending && !n.running && n.emailReady ? h("button", { class: "btn small", onclick: send }, `Email ${n.pending} people`) : null));
 }
 function renderAdmin() {
   if (!S.reports) return h("p", { class: "muted" }, "Loading…");

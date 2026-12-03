@@ -502,6 +502,22 @@ app.get("/api/admin/share-nudge", wrap(async (req, res) => {
   const { rows } = await q(`SELECT count(*)::int AS n ${NUDGE_SQL}`);
   res.json({ pending: rows[0].n, running: nudgeRunning, emailReady: emailConfigured() });
 }));
+app.post("/api/admin/share-nudge/test", wrap(async (req, res) => {
+  needAdmin(req);
+  if (!emailConfigured()) throw new HttpError(400, "Email isn't set up.");
+  const to = String(req.body?.to || "").trim().toLowerCase();
+  const as = String(req.body?.as || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new HttpError(400, "Enter a valid email to send the test to.");
+  let handle = null;
+  if (as) {
+    const { rows } = await q(`SELECT p.handle FROM users u JOIN profiles p ON p.user_id = u.id WHERE lower(u.email) = $1`, [as]);
+    if (!rows.length) throw new HttpError(404, "No card found for that user's email.");
+    handle = rows[0].handle;
+  }
+  try { await sendShareNudge(to, handle, `${APP_URL}/?share=1&s=email-share`); }
+  catch (e) { console.error("test nudge", e.message); throw new HttpError(502, "Couldn't send the test email."); }
+  res.json({ ok: true, handle });
+}));
 app.post("/api/admin/share-nudge", wrap(async (req, res) => {
   needAdmin(req);
   if (!emailConfigured()) throw new HttpError(400, "Email isn't set up.");

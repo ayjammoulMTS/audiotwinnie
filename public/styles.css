@@ -246,3 +246,7 @@ td,th{border-bottom:1px solid var(--line);padding:10px 8px;text-align:left;verti
   .hero .kicker{font-size:12.5px}
 }
 @media (prefers-reduced-motion:reduce){.orb *,.hero .kicker i{animation:none!important}}
+
+/* rooms */
+.av.room{background:linear-gradient(135deg,#C4F25B,#FFB86B);color:#0E0E10;font-weight:900}
+.who-btn{display:block;font-size:12px;font-weight:700;color:#FFB86B;padding:0;margin-bottom:3px;text-align:left}

@@ -213,6 +213,7 @@ function setTab(t) {
   S.tab = t;
   if (t === "matches") loadMatches();
   if (t === "admin") loadAdmin();
+  if (t === "rooms") loadRooms();
   render();
 }
 function render() {
@@ -226,12 +227,13 @@ function render() {
   const unread = S.threads.filter((t) => t.unread).length;
   const tab = (id, label, n) => h("button", { class: "tab", role: "tab", "aria-selected": String(S.tab === id), onclick: () => setTab(id) }, label, n ? h("span", { class: "n", text: n }) : null);
   const nav = h("nav", { class: "tabs", role: "tablist" },
-    tab("card", "Your card"), tab("matches", "Matches", nMatches), tab("inbox", "Inbox", unread),
+    tab("card", "Your card"), tab("matches", "Matches", nMatches), tab("rooms", "Rooms", S.roomUnread ? S.roomUnread.size : 0), tab("inbox", "Inbox", unread),
     S.user.admin ? tab("admin", "Stats") : null);
   let view;
   if (S.tab === "card") view = renderCard();
   else if (S.tab === "matches") view = renderMatches();
   else if (S.tab === "admin") view = renderAdmin();
+  else if (S.tab === "rooms") view = renderRooms();
   else view = renderInbox();
   root.replaceChildren(nav, view);
   for (const [id, x] of Object.entries(keep)) { const e = $(id); if (e && root.contains(e) && e.type !== "checkbox") e.value = x; }
@@ -366,7 +368,7 @@ async function saveCard(ev) {
       handle: val("handle"), self: det("me"), twin: det("tw"), genre: val("genre"), anthem: val("anthem"),
       artists: val("artists").split(",").map((s) => s.trim()).filter(Boolean), contact: val("contact"),
     });
-    const first = !S.profile; S.profile = d.profile; try { localStorage.removeItem("at_pending"); } catch {} notice(""); toast("Card saved"); setTab("matches"); if (first) openShareCard(true);
+    const first = !S.profile; S.profile = d.profile; S.rooms = null; S.openRoom = null; try { localStorage.removeItem("at_pending"); } catch {} notice(""); toast("Card saved"); setTab("matches"); if (first) openShareCard(true);
   } catch (e) { notice(e.message); btn.disabled = false; }
 }
 async function deleteAccount() {
@@ -551,7 +553,7 @@ function blockUser(t) {
   };
   d.showModal();
 }
-function reportUser(t) {
+function reportUser(t, extra) {
   const d = $("dlg");
   d.replaceChildren(h("form", { method: "dialog" },
     h("h2", null, "Report " + t.other.handle),
@@ -563,13 +565,14 @@ function reportUser(t) {
     h("div", { class: "row" }, h("button", { class: "btn danger", value: "yes" }, "Report and block"), h("button", { class: "btn ghost", value: "no" }, "Cancel"))));
   d.onclose = async () => {
     if (d.returnValue !== "yes") return;
-    try { await api("POST", "/api/report", { userId: t.other.id, threadId: t.id, reason: $("rreason").value, details: $("rdetails").value }); toast("Reported. Thanks for keeping it friendly."); await afterBlock(); }
+    try { await api("POST", "/api/report", { userId: t.other.id, threadId: t.id, reason: $("rreason").value, details: (extra ? extra + "\n" : "") + $("rdetails").value }); toast("Reported. Thanks for keeping it friendly."); await afterBlock(); }
     catch (e) { notice(e.message); }
   };
   d.showModal();
 }
 async function afterBlock() {
   S.openTid = null; S.msgs = []; S.mobileOpen = false;
+  if (S.openRoom) openRoom(S.openRoom, true);
   await loadThreads(); loadMatches(); render();
 }
 
@@ -590,7 +593,13 @@ function connectWs() {
       if (d.thread.id === S.openTid && S.tab === "inbox" && !document.hidden) d.thread.unread = false;
       upsertThread(d.thread); render();
       if (d.thread.unread && document.hidden) document.title = "(new) Audiotwinie";
+    } else if (d.type === "room") {
+      if (d.room === S.openRoom && S.tab === "rooms") { if (!S.roomMsgs.find((m) => m.id === d.message.id)) S.roomMsgs.push(d.message); }
+      else if (d.message.from !== S.user.id) { S.roomUnread = S.roomUnread || new Set(); S.roomUnread.add(d.room); }
+      const r = (S.rooms || []).find((x) => x.key === d.room); if (r) { r.last = d.message; r.today = (r.today || 0) + 1; }
+      render();
     } else if (d.type === "refresh") {
+      if (S.openRoom) openRoom(S.openRoom, true);
       loadThreads().then(() => { if (!S.threads.find((t) => t.id === S.openTid)) { S.openTid = null; S.msgs = []; } render(); });
       loadMatches();
     }
@@ -609,6 +618,71 @@ document.addEventListener("visibilitychange", () => {
     if (t && t.unread && S.tab === "inbox") { t.unread = false; api("POST", `/api/threads/${t.id}/read`).catch(() => {}); render(); }
   }
 });
+
+// ---------- rooms ----------
+async function loadRooms() {
+  if (!S.profile) return;
+  try { S.rooms = (await api("GET", "/api/rooms")).rooms; if (S.tab === "rooms") render(); } catch (e) { notice(e.message); }
+}
+async function openRoom(key, quiet) {
+  if (!quiet) { S.openRoom = key; S.roomMsgs = []; S.roomMobile = true; if (S.roomUnread) S.roomUnread.delete(key); render(); }
+  try { const d = await api("GET", `/api/rooms/${encodeURIComponent(key)}/messages`); if (S.openRoom === key) { S.roomMsgs = d.messages; render(); } }
+  catch (e) { notice(e.message); }
+}
+async function sendRoomMsg(ev) {
+  ev.preventDefault();
+  const text = val("roomtext"); if (!text) return;
+  const key = S.openRoom;
+  try { const d = await api("POST", `/api/rooms/${encodeURIComponent(key)}/messages`, { text }); $("roomtext").value = "";
+    if (S.openRoom === key && !S.roomMsgs.find((m) => m.id === d.message.id)) S.roomMsgs.push(d.message);
+    const r = (S.rooms || []).find((x) => x.key === key); if (r) r.last = d.message; render(); }
+  catch (e) { notice(e.message); }
+}
+function personMenu(m, room) {
+  const d = $("dlg"), t = { id: null, other: { id: m.from, handle: m.handle } };
+  d.replaceChildren(h("form", { method: "dialog" },
+    h("div", { class: "row" }, avatar(m.handle), h("h2", { style: "margin:0", text: m.handle })),
+    h("p", { class: "muted", style: "margin:0" }, "Also a " + room.name + " fan. Start a private, anonymous chat, or keep the room friendly."),
+    h("button", { class: "btn", value: "hi" }, "Say hi privately"),
+    h("div", { class: "row" }, h("button", { class: "btn ghost small", value: "block" }, "Block"), h("button", { class: "btn ghost small", value: "report" }, "Report"), h("button", { class: "linkbtn", value: "" }, "Cancel"))));
+  d.onclose = () => {
+    const v = d.returnValue; d.onclose = null;
+    if (v === "hi") startThread(m.from);
+    else if (v === "block") setTimeout(() => blockUser(t));
+    else if (v === "report") setTimeout(() => reportUser(t, `[room: ${room.name}] "${m.text}"`));
+  };
+  d.returnValue = ""; d.showModal();
+}
+function renderRooms() {
+  if (!S.profile) return h("div", { class: "empty" }, h("p", null, "Save your card first, then join rooms for your top artists."), h("button", { class: "btn", onclick: () => setTab("card") }, "Fill in my card"));
+  if (!S.rooms) return h("p", { class: "muted" }, "Loading rooms…");
+  if (!S.rooms.length) return h("div", { class: "empty" }, h("p", null, "Rooms are group chats for fans of the same artist. Add your top artists to your card to join."), h("button", { class: "btn", onclick: () => setTab("card") }, "Add my top artists"));
+  if (!S.openRoom || !S.rooms.find((r) => r.key === S.openRoom)) { S.openRoom = null; if (matchMedia("(min-width:721px)").matches) setTimeout(() => openRoom(S.rooms[0].key)); }
+  const cur = S.rooms.find((r) => r.key === S.openRoom);
+  const list = h("div", { class: "tlist" },
+    h("p", { class: "muted small", style: "margin:4px 4px 8px" }, "Group chats for fans of your top artists. Nicknames only."),
+    S.rooms.map((r) => h("button", { class: "titem", "aria-current": String(r.key === S.openRoom), onclick: () => openRoom(r.key) },
+      h("span", { class: "av sm room", "aria-hidden": "true", text: "♫" }),
+      h("span", { class: "tx" },
+        h("span", null, h("b", { text: r.name }), S.roomUnread && S.roomUnread.has(r.key) ? h("span", { class: "dot", "aria-label": "new messages" }) : null),
+        h("span", { class: "p", text: r.members + (r.members === 1 ? " fan" : " fans") + (r.last ? " · " + r.last.handle + ": " + r.last.text : " · no messages yet") })))));
+  let view = h("div", { class: "thread" });
+  if (cur) {
+    const msgs = h("div", { class: "msgs", "aria-live": "polite" }, S.roomMsgs && S.roomMsgs.length ? S.roomMsgs.map((m) => {
+      const mine = m.from === S.user.id;
+      return mine ? h("div", { class: "msg mine" }, h("span", { text: m.text }), h("div", { class: "t", text: "You" }))
+        : h("div", { class: "msg" }, h("button", { class: "linkbtn who-btn", onclick: () => personMenu(m, cur) }, m.handle), h("span", { text: m.text }));
+    }) : h("p", { class: "muted", style: "margin:auto;text-align:center" }, "Be the first to say hi to fellow " + cur.name + " fans 👋"));
+    view = h("div", { class: "thread room" },
+      h("div", { class: "thead" }, h("div", { class: "trow" },
+        h("div", { class: "who" }, h("button", { class: "linkbtn back", "aria-label": "Back to rooms", onclick: () => { S.roomMobile = false; render(); } }, "‹"),
+          h("span", { class: "av sm room", "aria-hidden": "true", text: "♫" }), h("div", null, h("h3", { text: cur.name }), h("span", { class: "muted small", text: cur.members + (cur.members === 1 ? " fan" : " fans") + " · tap a name to say hi privately" }))))),
+      msgs,
+      h("form", { class: "compose", onsubmit: sendRoomMsg },
+        h("div", { class: "row" }, h("input", { id: "roomtext", maxlength: 500, placeholder: "Message the " + cur.name + " room", autocomplete: "off", "aria-label": "Message" }), h("button", { class: "btn small", type: "submit" }, "Send"))));
+  }
+  return h("div", { class: "inbox" + (cur && S.roomMobile ? " open" : "") }, list, view);
+}
 
 // ---------- admin ----------
 let adminTimer = null;

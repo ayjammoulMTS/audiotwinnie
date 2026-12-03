@@ -515,6 +515,69 @@ app.post("/api/report", wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ---------- group rooms (one per top artist) ----------
+// You can join the room for any artist on your card. Nicknames only, blocks apply both ways.
+const MUSIC_LINK = /^https?:\/\/(open\.spotify\.com|spotify\.link|music\.apple\.com|(www\.|music\.)?youtube\.com|youtu\.be|soundcloud\.com)\//i;
+async function myRooms(u) {
+  const p = await getProfile(u.id);
+  if (!p) throw new HttpError(400, "Save your card first.");
+  const rooms = []; const seen = new Set();
+  (p.artists || []).forEach((name) => { const key = M.norm(name); if (key && !seen.has(key)) { seen.add(key); rooms.push({ key, name }); } });
+  return { p, rooms };
+}
+async function roomFor(req) {
+  const u = needAdult(req);
+  const { rooms } = await myRooms(u);
+  const room = rooms.find((r) => r.key === String(req.params.key || ""));
+  if (!room) throw new HttpError(403, "Add this artist to your card to join the room.");
+  return { u, room };
+}
+const BLOCK_SQL = (a, b) => `NOT EXISTS (SELECT 1 FROM blocks bl WHERE (bl.blocker = ${a} AND bl.blocked = ${b}) OR (bl.blocker = ${b} AND bl.blocked = ${a}))`;
+function roomMsgOut(r) { return { id: Number(r.id), from: Number(r.from_id), handle: r.handle || "someone", text: r.body, at: r.created_at }; }
+
+app.get("/api/rooms", wrap(async (req, res) => {
+  const u = needAdult(req);
+  const { rooms } = await myRooms(u);
+  if (!rooms.length) return res.json({ rooms: [] });
+  const keys = rooms.map((r) => r.key);
+  const members = await q(`SELECT k AS key, count(*)::int AS n FROM unnest($1::text[]) k JOIN profiles p ON p.artists_norm @> ARRAY[k]
+    JOIN users us ON us.id = p.user_id AND NOT us.banned GROUP BY k`, [keys]);
+  const last = await q(`SELECT DISTINCT ON (m.room) m.room, m.id, m.from_id, m.body, m.created_at, pr.handle,
+      (SELECT count(*) FROM room_messages x WHERE x.room = m.room AND x.created_at > now() - interval '24 hours')::int AS today
+    FROM room_messages m LEFT JOIN profiles pr ON pr.user_id = m.from_id
+    WHERE m.room = ANY($1) AND ${BLOCK_SQL("$2::bigint", "m.from_id")}
+    ORDER BY m.room, m.id DESC`, [keys, u.id]);
+  const M1 = Object.fromEntries(members.rows.map((r) => [r.key, r.n])), L = Object.fromEntries(last.rows.map((r) => [r.room, r]));
+  res.json({ rooms: rooms.map((r) => ({ ...r, members: M1[r.key] || 1, today: L[r.key]?.today || 0, last: L[r.key] ? roomMsgOut(L[r.key]) : null }))
+    .sort((a, b) => (b.last ? new Date(b.last.at) : 0) - (a.last ? new Date(a.last.at) : 0) || b.members - a.members) });
+}));
+app.get("/api/rooms/:key/messages", wrap(async (req, res) => {
+  const { u, room } = await roomFor(req);
+  const { rows } = await q(`SELECT m.*, pr.handle FROM room_messages m LEFT JOIN profiles pr ON pr.user_id = m.from_id
+    JOIN users us ON us.id = m.from_id AND NOT us.banned
+    WHERE m.room = $1 AND ${BLOCK_SQL("$2::bigint", "m.from_id")} ORDER BY m.id DESC LIMIT 80`, [room.key, u.id]);
+  res.json({ room, messages: rows.reverse().map(roomMsgOut) });
+}));
+app.post("/api/rooms/:key/messages", wrap(async (req, res) => {
+  const { u, room } = await roomFor(req);
+  rl(`room:${u.id}`, 12, 60_000, "You're sending messages fast. Wait a few seconds.");
+  rl(`roomday:${u.id}`, 300, 86400_000, "That's a lot of room messages today. Try again tomorrow.");
+  const body = str(req.body.text, 500, { required: true, name: "Message" });
+  const links = body.match(/https?:\/\/\S+/gi) || [];
+  if (links.some((l) => !MUSIC_LINK.test(l))) throw bad("Only music links (Spotify, Apple Music, YouTube, SoundCloud) are allowed in rooms.");
+  const { rows } = await q(`INSERT INTO room_messages (room, from_id, body) VALUES ($1,$2,$3) RETURNING *`, [room.key, u.id, body]);
+  const p = await getProfile(u.id);
+  const msg = roomMsgOut({ ...rows[0], handle: p && p.handle });
+  A.track("room", req, { userId: u.id });
+  const online = [...sockets.keys()];
+  if (online.length) {
+    const who = await q(`SELECT p.user_id FROM profiles p WHERE p.artists_norm @> ARRAY[$1] AND p.user_id = ANY($2::bigint[])
+      AND ${BLOCK_SQL("p.user_id", "$3::bigint")}`, [room.key, online, u.id]);
+    sendTo(who.rows.map((r) => r.user_id), { type: "room", room: room.key, message: msg });
+  }
+  res.json({ message: msg });
+}));
+
 // ---------- admin ----------
 function needAdmin(req) {
   const u = needUser(req);

@@ -120,6 +120,14 @@ CREATE INDEX IF NOT EXISTS events_kind_at ON events(kind, at);
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS share_nudged_at TIMESTAMPTZ;
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS self_joined TEXT;
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS twin_joined TEXT;
+CREATE TABLE IF NOT EXISTS room_messages (
+  id BIGSERIAL PRIMARY KEY,
+  room TEXT NOT NULL,
+  from_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS room_messages_room_id ON room_messages(room, id DESC);
 `;
 
 async function migrate() {

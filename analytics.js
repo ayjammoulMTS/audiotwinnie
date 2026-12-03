@@ -58,6 +58,7 @@ const FUNNEL = [
   ["thread", "Chats started"],
   ["message", "Messages sent"],
   ["song", "Songs swapped"],
+  ["room", "Room messages"],
   ["reveal", "Mutual reveals"],
 ];
 

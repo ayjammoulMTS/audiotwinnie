@@ -700,6 +700,105 @@ app.post("/api/circle/messages", wrap(async (req, res) => {
   res.json({ message: msg });
 }));
 
+// ---------- film and book shelves (Letterboxd / Goodreads) ----------
+const SH = require("./shelves");
+function shelfKind(req) {
+  const k = req.params.kind;
+  if (!SH.KINDS.includes(k)) throw new HttpError(404, "Not found");
+  return k;
+}
+const shelfOut = (r) => r ? { items: r.items, source: r.source, updatedAt: r.updated_at } : null;
+
+app.get("/api/shelves", wrap(async (req, res) => {
+  const u = needAdult(req);
+  const { rows } = await q(`SELECT * FROM shelves WHERE user_id = $1`, [u.id]);
+  const out = {}; for (const k of SH.KINDS) out[k] = shelfOut(rows.find((r) => r.kind === k));
+  res.json(out);
+}));
+
+app.put("/api/shelves/:kind", wrap(async (req, res) => {
+  const u = needAdult(req);
+  const kind = shelfKind(req);
+  rl(`shelf:${u.id}`, 40, 3600_000);
+  if (!(await getProfile(u.id))) throw bad("Save your card first so people have a nickname to say hi to.");
+  const raw = Array.isArray(req.body.items) ? req.body.items.slice(0, 200) : [];
+  const items = SH.cleanItems(raw.map((x) => typeof x === "string" ? x.slice(0, 200) : x && { t: String(x.t || "").slice(0, 120), by: String(x.by || "").slice(0, 60) }), kind);
+  const source = ["screenshot", "import", "typed"].includes(req.body.source) ? req.body.source : "typed";
+  if (!items.length) {
+    await q(`DELETE FROM shelves WHERE user_id = $1 AND kind = $2`, [u.id, kind]);
+    return res.json({ shelf: null });
+  }
+  const isNew = !(await q(`SELECT 1 FROM shelves WHERE user_id = $1 AND kind = $2`, [u.id, kind])).rows.length;
+  const { rows } = await q(
+    `INSERT INTO shelves (user_id, kind, items, items_norm, source, updated_at) VALUES ($1,$2,$3,$4,$5, now())
+     ON CONFLICT (user_id, kind) DO UPDATE SET items=$3, items_norm=$4, source=$5, updated_at=now() RETURNING *`,
+    [u.id, kind, JSON.stringify(items.map(({ t, by }) => ({ t, by }))), items.map((x) => x.k), source]
+  );
+  if (isNew) A.track("shelf_" + kind, req, { userId: u.id, path: source });
+  res.json({ shelf: shelfOut(rows[0]) });
+}));
+
+// Screenshot of a Letterboxd / Goodreads screen -> candidate titles for the person to check. Nothing is stored.
+app.post("/api/shelves/:kind/ocr", express.raw({ type: ["image/png", "image/jpeg", "image/webp"], limit: "3mb" }), wrap(async (req, res) => {
+  const u = needAdult(req);
+  const kind = shelfKind(req);
+  if (!limit(`shelfocr:${u.id}`, 20, 60 * 60_000)) throw new HttpError(429, "Too many uploads. Type the titles in instead.");
+  if (!Buffer.isBuffer(req.body) || req.body.length < 100) throw bad("Upload a PNG or JPEG screenshot.");
+  const { readText } = require("./ocr");
+  let text;
+  try { text = await Promise.race([readText(req.body), new Promise((_, no) => setTimeout(() => no(new Error("timeout")), 25000))]); }
+  catch (e) { console.error("shelf ocr", e.message); throw new HttpError(502, "Couldn't read that image. Type the titles in instead."); }
+  const items = SH.parseShot(text, kind);
+  A.track("shelf_ocr", req, { userId: u.id, path: `${kind}:${items.length}` });
+  res.json({ items });
+}));
+
+// Public Letterboxd diary feed or Goodreads "read" shelf feed -> titles for the person to check.
+app.post("/api/shelves/:kind/import", wrap(async (req, res) => {
+  const u = needAdult(req);
+  const kind = shelfKind(req);
+  rl(`shelfimport:${u.id}`, 10, 3600_000, "Too many imports. Try again in an hour.");
+  const who = str(req.body.from, 200, { required: true, name: kind === "film" ? "Letterboxd username" : "Goodreads link" });
+  let items;
+  try { items = await SH.importFeed(kind, who); }
+  catch (e) { throw new HttpError(e.status || 502, e.message); }
+  A.track("shelf_import", req, { userId: u.id, path: `${kind}:${items.length}` });
+  if (!items.length) throw bad(kind === "film" ? "That profile has no diary entries yet. Try a screenshot of your favorites." : "That shelf is empty or private. Try a screenshot instead.");
+  res.json({ items });
+}));
+
+// Film twins / book twins: people who loved the same titles, rare titles counting most.
+app.get("/api/shelves/:kind/matches", wrap(async (req, res) => {
+  const u = needAdult(req);
+  const kind = shelfKind(req);
+  rl(`shelfmatch:${u.id}`, 60, 60_000);
+  const mine = (await q(`SELECT * FROM shelves WHERE user_id = $1 AND kind = $2`, [u.id, kind])).rows[0];
+  if (!mine) return res.json({ matches: [], total: 0 });
+  const total = (await q(`SELECT count(*)::int AS n FROM shelves WHERE kind = $1`, [kind])).rows[0].n;
+  const { rows } = await q(
+    `SELECT s.items, s.items_norm, p.*
+       FROM shelves s JOIN profiles p ON p.user_id = s.user_id
+      WHERE s.kind = $2 AND s.user_id <> $1 AND s.items_norm && $3 AND ${NOT_BLOCKED}
+      ORDER BY (SELECT count(*) FROM unnest(s.items_norm) x WHERE x = ANY($3)) DESC, s.updated_at DESC
+      LIMIT 200`,
+    [u.id, kind, mine.items_norm]
+  );
+  const df = new Map((await q(
+    `SELECT x, count(*)::int AS n FROM shelves s, unnest(s.items_norm) x WHERE s.kind = $1 AND x = ANY($2) GROUP BY x`,
+    [kind, mine.items_norm]
+  )).rows.map((r) => [r.x, r.n]));
+  const list = [];
+  for (const r of rows) {
+    const sc = SH.score(mine.items_norm, r.items_norm, df);
+    if (!sc) continue;
+    const keys = new Set(sc.shared);
+    const shared = r.items.filter((it, i) => keys.has(r.items_norm[i])).map((it) => it.t);
+    list.push({ profile: profileOut(r), shared, sharedCount: sc.shared.length, theirCount: r.items_norm.length, taste: sc.pct, w: sc.weight });
+  }
+  list.sort((a, b) => (b.w - a.w) || (b.taste - a.taste));
+  res.json({ matches: list.slice(0, 40).map(({ w, ...x }) => x), total });
+}));
+
 // ---------- admin ----------
 function needAdmin(req) {
   const u = needUser(req);

@@ -49,6 +49,25 @@ const nextMsg = (ws, type) => new Promise((res) => { const f = (d) => { const m 
   assert(r.body.near.some((x) => x.profile.handle === "aries"), "A sees C as near twin");
   const bId = tw.profile.id;
 
+  // film and book twins
+  r = await A.call("PUT", "/api/shelves/film", { items: ["Past Lives · 2023", "Anora", "Aftersun (2022)", "Barbie"] });
+  assert(r.status === 200 && r.body.shelf.items.length === 4, "A saved film shelf");
+  r = await B.call("PUT", "/api/shelves/film", { items: ["past lives", "Aftersun", "Oppenheimer"] });
+  assert(r.status === 200, "B saved film shelf");
+  r = await C.call("PUT", "/api/shelves/film", { items: ["Barbie"] });
+  r = await A.call("GET", "/api/shelves/film/matches");
+  assert(r.body.matches[0].profile.handle === "pisces" && r.body.matches[0].sharedCount === 2, "A's top film twin is B with 2 shared films");
+  assert(r.body.matches.some((x) => x.profile.handle === "aries"), "C shows up as a film twin too");
+  assert(!JSON.stringify(r.body).includes("Oppenheimer") && !JSON.stringify(r.body).includes("insta"), "film matches show only shared titles, never contacts");
+  r = await B.call("PUT", "/api/shelves/book", { items: ["Intermezzo by Sally Rooney"] });
+  assert(r.status === 200 && r.body.shelf.items[0].by === "Sally Rooney", "book shelf parses author");
+  r = await A.call("GET", "/api/shelves/book/matches");
+  assert(r.body.matches.length === 0, "no book matches without a book shelf");
+  r = await A.call("PUT", "/api/shelves/poems", { items: ["x"] });
+  assert(r.status === 404, "unknown shelf kind rejected");
+  r = await A.call("POST", "/api/shelves/film/import", { from: "not a valid user!!" });
+  assert(r.status === 400, "bad Letterboxd username rejected");
+
   // live chat
   const wsB = new WebSocket(BASE.replace("http", "ws") + "/ws", { headers: { cookie: B.jar } });
   await new Promise((res, rej) => { wsB.on("open", res); wsB.on("error", rej); });
@@ -98,6 +117,7 @@ const nextMsg = (ws, type) => new Promise((res) => { const f = (d) => { const m 
   await refresh;
   assert((await B.call("GET", "/api/threads")).body.threads.length === 0, "blocked thread hidden from B");
   assert(!(await A.call("GET", "/api/matches")).body.twins.length, "blocked user gone from A's matches");
+  assert(!(await A.call("GET", "/api/shelves/film/matches")).body.matches.some((x) => x.profile.handle === "pisces"), "blocked user gone from film twins");
   assert((await B.call("POST", "/api/threads", { userId: Number((await A.call("GET", "/api/me")).body.user.id) })).status === 404, "B can't re-open chat with A");
 
   // rate limit sign-in
@@ -109,6 +129,7 @@ const nextMsg = (ws, type) => new Promise((res) => { const f = (d) => { const m 
   r = await C.call("DELETE", "/api/me");
   assert(r.status === 200 && (await C.call("GET", "/api/me")).body.user === null, "C deleted account");
   assert(!(await A.call("GET", "/api/matches")).body.near.some((x) => x.profile.handle === "aries"), "deleted user gone from matches");
+  assert(!(await A.call("GET", "/api/shelves/film/matches")).body.matches.length, "deleted user gone from film twins");
   const priv = await (await fetch(BASE + "/privacy")).text();
   assert(priv.includes("Privacy and rules"), "privacy page serves");
   wsB.close();

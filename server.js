@@ -517,9 +517,9 @@ const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&l
 const privacyHtml = fs.readFileSync(path.join(__dirname, "public", "privacy.html"), "utf8").replace("{{CONTACT}}",
   CONTACT_EMAIL ? `email <a href="mailto:${escapeHtml(CONTACT_EMAIL)}">${escapeHtml(CONTACT_EMAIL)}</a>.` : "use the Report button, or delete your account from Your card.");
 app.get(["/privacy", "/privacy.html", "/terms"], (req, res) => res.type("html").send(privacyHtml));
-app.use(express.static(path.join(__dirname, "public"), { extensions: ["html"], maxAge: PROD ? "1h" : 0 }));
+app.use(express.static(path.join(__dirname, "public"), { extensions: ["html"], maxAge: 0, setHeaders: (res) => res.setHeader("Cache-Control", "no-cache") }));
 app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
-app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
+app.get("*", (req, res) => res.set("Cache-Control", "no-cache").sendFile(path.join(__dirname, "public", "index.html")));
 
 app.use((err, req, res, _next) => {
   if (err instanceof HttpError || err.public) return res.status(err.status || 400).json({ error: err.message });

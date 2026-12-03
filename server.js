@@ -175,13 +175,14 @@ function profileOut(p, { own = false } = {}) {
   const out = {
     id: Number(p.user_id),
     handle: p.handle,
-    self: { loc: p.self_loc, age: p.self_age, sign: p.self_sign, time: p.self_time, joined: p.self_joined || null },
+    music: !!p.self_loc,
+    self: p.self_loc ? { loc: p.self_loc, age: p.self_age, sign: p.self_sign, time: p.self_time, joined: p.self_joined || null } : null,
     genre: p.genre,
     anthem: p.anthem,
     artists: p.artists,
   };
   if (own) {
-    out.twin = { loc: p.twin_loc, age: p.twin_age, sign: p.twin_sign, time: p.twin_time, joined: p.twin_joined || null };
+    out.twin = !p.twin_loc ? null : { loc: p.twin_loc, age: p.twin_age, sign: p.twin_sign, time: p.twin_time, joined: p.twin_joined || null };
     out.contact = p.contact;
   }
   return out;
@@ -291,6 +292,22 @@ app.put("/api/profile", wrap(async (req, res) => {
   res.json({ profile: profileOut(await getProfile(u.id), { own: true }) });
 }));
 
+// Nickname + private contact only, for people who start with films or books instead of Spotify Wrapped.
+app.put("/api/profile/basic", wrap(async (req, res) => {
+  const u = needAdult(req);
+  rl(`profile:${u.id}`, 30, 3600_000);
+  const handle = str(req.body.handle, 32, { required: true, name: "Nickname" });
+  const contact = str(req.body.contact, 120, { name: "Contact" });
+  const isFirst = !(await getProfile(u.id));
+  await q(
+    `INSERT INTO profiles (user_id, handle, contact, updated_at) VALUES ($1,$2,$3, now())
+     ON CONFLICT (user_id) DO UPDATE SET handle=$2, contact=$3, updated_at=now()`,
+    [u.id, handle, contact]
+  );
+  if (isFirst) A.track("card_basic", req, { userId: u.id });
+  res.json({ profile: profileOut(await getProfile(u.id), { own: true }) });
+}));
+
 // ---------- matches ----------
 const NOT_BLOCKED = `
   NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker = $1 AND b.blocked = p.user_id) OR (b.blocker = p.user_id AND b.blocked = $1))
@@ -300,6 +317,7 @@ app.get("/api/matches", wrap(async (req, res) => {
   const u = needAdult(req);
   const me = await getProfile(u.id);
   if (!me) return res.json({ twins: [], near: [] });
+  if (!me.self_loc) return res.json({ twins: [], near: [] }); // films/books only, no Wrapped card yet
   rl(`matches:${u.id}`, 60, 60_000);
 
   // Twin candidates: at least two of age / sign / time line up in either direction; location is scored after.
@@ -806,7 +824,7 @@ function needAdmin(req) {
   return u;
 }
 // One-off "share your card" email to card owners who haven't been emailed yet.
-const NUDGE_SQL = `FROM profiles p JOIN users u ON u.id = p.user_id WHERE p.share_nudged_at IS NULL AND NOT u.banned`;
+const NUDGE_SQL = `FROM profiles p JOIN users u ON u.id = p.user_id WHERE p.share_nudged_at IS NULL AND p.self_loc IS NOT NULL AND NOT u.banned`;
 let nudgeRunning = false;
 app.get("/api/admin/share-nudge", wrap(async (req, res) => {
   needAdmin(req);

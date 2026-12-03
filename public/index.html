@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Audiotwinie · meet your Wrapped audio twin</title>
-<meta name="description" content="Found your Spotify Wrapped audio twin? Say hi anonymously, swap songs, and reveal contacts only when you both say yes. Find your film twin and book twin too.">
-<meta property="og:title" content="Audiotwinie · meet your Wrapped audio twin">
-<meta property="og:description" content="Say hi to your audio twin anonymously, swap songs, and reveal only when you both say yes.">
+<title>Audiotwinie · find your music, film and book twin</title>
+<meta name="description" content="Find your twin in music, film and books. Match on Spotify Wrapped, Letterboxd and Goodreads, chat anonymously, and swap contacts only if you both say yes.">
+<meta property="og:title" content="Audiotwinie · find your music, film and book twin">
+<meta property="og:description" content="Somebody loved the same songs, films and books as you this year. Find them, chat anonymously, and reveal only when you both say yes.">
 <meta property="og:type" content="website">
 <meta name="theme-color" content="#0E0E10">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='11' cy='16' r='9' fill='%23C4F25B'/%3E%3Ccircle cx='21' cy='16' r='9' fill='%23FFB86B' fill-opacity='.85'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="/styles.css?v=15">
+<link rel="stylesheet" href="/styles.css?v=17">
 </head>
 <body>
 <header class="top"><div class="wrap">
@@ -24,66 +24,36 @@
 <section class="hero" id="hero">
   <div class="wrap herogrid">
    <div class="herotext">
-    <p class="kicker">Wrapped just gave millions of people an audio twin. Yours might already be here.</p>
-    <h1>Met your audio twin? <em>Say hi.</em></h1>
-    <p>Wrapped showed you someone who listens just like you. Find them here, chat anonymously, swap songs, and share contacts only if you both want to.</p>
+    <p class="eyebrow">Made for Wrapped season</p>
+    <h1>Find your twin in <em>music, film and books.</em></h1>
+    <p class="lede">Meet the people who loved the same songs, films and books as you this year. Chat anonymously and swap contacts only if you both say yes.</p>
     <div class="herocta">
-      <label class="btn big" for="heroShot" id="cta">Upload your twin screenshot<input id="heroShot" type="file" accept="image/*" hidden></label>
-      <a class="btn ghost big" href="#signin" id="typeit">Type it in instead</a>
+      <label class="btn big" for="heroShot" id="cta">Upload your Wrapped twin screenshot<input id="heroShot" type="file" accept="image/*" hidden></label>
+      <p class="alt">Or start with <a href="#signin" data-start="film">films</a>, <a href="#signin" data-start="book">books</a>, or <a href="#signin" id="typeit">type your Wrapped card in</a>.</p>
     </div>
-    <p class="alsotwins">New: find your <b>film twin</b> from Letterboxd and your <b>book twin</b> from Goodreads too. <a href="#moretwins">See how</a></p>
    </div>
-    <div class="pair" aria-hidden="true">
-      <div class="pass you">
-        <div class="ph"><span>You</span><span>Wrapped</span></div>
-        <dl><dt>Close to</dt><dd>Lisbon</dd><dt>Age</dt><dd>26</dd><dt>Sign</dt><dd>Pisces</dd><dt>Listens</dt><dd>Late night</dd></dl>
+    <div class="trio" aria-hidden="true">
+      <div class="tcard">
+        <span class="tk">Music twin</span>
+        <p class="tw"><i style="background:#C4F25B">L</i><b>latenight-leo</b><span>Lisbon</span></p>
+        <p class="ts">26 · Pisces · listens late at night</p>
       </div>
-      <div class="pass twin">
-        <div class="ph"><span>Your twin's card</span><span>Wrapped</span></div>
-        <dl><dt>Close to</dt><dd>Lisbon</dd><dt>Age</dt><dd>26</dd><dt>Sign</dt><dd>Pisces</dd><dt>Listens</dt><dd>Late night</dd></dl>
+      <div class="tcard">
+        <span class="tk">Film twin</span>
+        <p class="tw"><i style="background:#8FD3FF">N</i><b>nightowl</b><span>Seoul</span></p>
+        <p class="ts">You both loved Aftersun and Past Lives</p>
       </div>
-      <p class="stamp">It's a match</p>
+      <div class="tcard">
+        <span class="tk">Book twin</span>
+        <p class="tw"><i style="background:#F7A1D0">P</i><b>pagebound</b><span>Lagos</span></p>
+        <p class="ts">You both loved Intermezzo and Orbital</p>
+      </div>
     </div>
-    <ol class="steps">
-      <li><span class="n">01</span><b>Add your twin card</b><span>Upload the screenshot, or type in what Wrapped told you.</span></li>
-      <li><span class="n">02</span><b>Get matched</b><span>Your twin if they're here, plus near twins and a taste circle.</span></li>
-      <li><span class="n">03</span><b>Chat and swap songs</b><span>Stay anonymous until you both choose to reveal.</span></li>
+    <ol class="how">
+      <li><b>Bring your year</b><span>Your Wrapped audio twin, Letterboxd films or Goodreads books. A screenshot works, or type them in.</span></li>
+      <li><b>Get matched</b><span>Your music, film and book twins, plus a small group of people with your taste.</span></li>
+      <li><b>Say hi</b><span>Chat and swap recommendations anonymously. Reveal contacts only when you both agree.</span></li>
     </ol>
-    <div class="circlesec">
-      <div class="cs-text">
-        <p class="cs-k">Twin not here yet?</p>
-        <h2>You still get a circle.</h2>
-        <p>We put you in a small group of up to 8 people whose top artists overlap with yours. Talk in a group chat, build a shared playlist, and stay anonymous unless you choose to share your contact.</p>
-      </div>
-      <div class="cs-mock" aria-hidden="true">
-        <div class="cs-head"><span>Taste circle</span><span>5 of 8</span></div>
-        <div class="cs-people"><i style="background:#C4F25B">L</i><i style="background:#FFB86B">M</i><i style="background:#8FD3FF">N</i><i style="background:#F7A1D0">S</i><i style="background:#B9A6FF">P</i></div>
-        <ol class="cs-list">
-          <li><b class="bar" style="width:72%"></b><span>added by latenight-leo</span></li>
-          <li><b class="bar" style="width:54%"></b><span>added by moonrise</span></li>
-          <li><b class="bar" style="width:64%"></b><span>added by you</span></li>
-        </ol>
-      </div>
-    </div>
-    <div class="circlesec moretwins" id="moretwins">
-      <div class="cs-text">
-        <p class="cs-k" style="color:#8FD3FF!important">New · not just music</p>
-        <h2>Your film twin and book twin.</h2>
-        <p>Add the films you loved from Letterboxd and the books you loved from Goodreads. Upload a screenshot of your Year in Review or Year in Books, import your Letterboxd diary, or just type them in. We match you with people who loved the same titles, and the rare ones count most.</p>
-      </div>
-      <div class="mt-cards" aria-hidden="true">
-        <div class="cs-mock mt-film">
-          <div class="cs-head"><span>🎬 Film twin</span><span>Letterboxd</span></div>
-          <p class="mt-who"><i style="background:#8FD3FF">N</i><b>nightowl</b><span>Lisbon</span></p>
-          <p class="mt-shared">You both loved <b>Aftersun, Perfect Days, Past Lives</b></p>
-        </div>
-        <div class="cs-mock mt-book">
-          <div class="cs-head"><span>📚 Book twin</span><span>Goodreads</span></div>
-          <p class="mt-who"><i style="background:#F7A1D0">S</i><b>pagebound</b><span>Seoul</span></p>
-          <p class="mt-shared">You both loved <b>Intermezzo, Orbital, James</b></p>
-        </div>
-      </div>
-    </div>
   </div>
 </section>
 
@@ -94,6 +64,6 @@
 </main>
 
 <dialog id="dlg"></dialog>
-<script src="/app.js?v=13" defer></script>
+<script src="/app.js?v=14" defer></script>
 </body>
 </html>

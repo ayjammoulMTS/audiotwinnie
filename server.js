@@ -506,6 +506,19 @@ app.get("/api/admin/reports", wrap(async (req, res) => {
       (SELECT count(*) FROM threads WHERE reveal_a AND reveal_b)::int AS reveals`)).rows[0];
   res.json({ reports: rows, stats });
 }));
+app.get("/api/admin/users", wrap(async (req, res) => {
+  needAdmin(req);
+  const { rows } = await q(
+    `SELECT u.id, u.email, u.created_at, u.adult_confirmed_at IS NOT NULL AS adult, u.banned,
+            p.handle, p.self_loc, p.self_age, p.self_sign, p.self_time, p.twin_loc, p.twin_age, p.twin_sign, p.twin_time,
+            p.artists, p.genre, p.updated_at AS card_updated,
+            (SELECT count(*) FROM threads t WHERE t.user_a = u.id OR t.user_b = u.id)::int AS chats,
+            (SELECT count(*) FROM messages m WHERE m.from_id = u.id)::int AS messages_sent,
+            (SELECT max(at) FROM events e WHERE e.user_id = u.id) AS last_active
+       FROM users u LEFT JOIN profiles p ON p.user_id = u.id
+      ORDER BY u.created_at DESC LIMIT 5000`);
+  res.json({ users: rows });
+}));
 app.get("/api/admin/analytics", wrap(async (req, res) => {
   needAdmin(req);
   res.json(await A.report(req.query.days));

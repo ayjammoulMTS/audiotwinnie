@@ -447,8 +447,8 @@ document.addEventListener("visibilitychange", () => {
 let adminTimer = null;
 async function loadAdmin() {
   try {
-    const [reports, stats] = await Promise.all([api("GET", "/api/admin/reports"), api("GET", "/api/admin/analytics?days=" + (S.statDays || 7))]);
-    S.reports = reports; S.stats = stats; if (S.tab === "admin") render();
+    const [reports, stats, users] = await Promise.all([api("GET", "/api/admin/reports"), api("GET", "/api/admin/analytics?days=" + (S.statDays || 7)), api("GET", "/api/admin/users")]);
+    S.reports = reports; S.stats = stats; S.users = users.users; if (S.tab === "admin") render();
   } catch (e) { notice(e.message); }
   clearTimeout(adminTimer);
   adminTimer = setTimeout(() => { if (S.tab === "admin" && !document.hidden) loadAdmin(); }, 30000);
@@ -481,7 +481,43 @@ function statsView() {
     h("h3", { class: "sub" }, "Devices"),
     table([["device", "Device"], ["visitors", "Visitors"]], st.devices),
     h("p", { class: "muted small" }, `All time: ${st.allTime.users} accounts · ${st.allTime.cards} cards · ${st.allTime.chats} chats · ${st.allTime.messages} messages · ${st.allTime.reveals} mutual reveals`),
+    usersView(),
     h("h2", { style: "margin:28px 0 12px" }, "Reports"));
+}
+const fmtTime = (t) => t ? new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+function userRows() {
+  const qy = (S.userQuery || "").toLowerCase();
+  return (S.users || []).map((u) => ({
+    email: u.email, joined: fmtTime(u.created_at), nickname: u.handle || "", 
+    card: u.handle ? `${u.self_loc}, ${u.self_age}, ${u.self_sign}, ${u.self_time}` : "(no card yet)",
+    twin: u.handle ? `${u.twin_loc}, ${u.twin_age}, ${u.twin_sign}, ${u.twin_time}` : "",
+    artists: (u.artists || []).join(", "), chats: u.chats, sent: u.messages_sent,
+    status: u.banned ? "banned" : !u.adult ? "not past 18+" : u.handle ? "active" : "no card",
+    last: fmtTime(u.last_active),
+  })).filter((r) => !qy || JSON.stringify(r).toLowerCase().includes(qy));
+}
+function downloadUsersCsv() {
+  const rows = userRows();
+  const cols = ["email", "joined", "nickname", "card", "twin", "artists", "chats", "sent", "status", "last"];
+  const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = [cols.join(","), ...rows.map((r) => cols.map((c) => esc(r[c])).join(","))].join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = "audiotwinie-users-" + new Date().toISOString().slice(0, 10) + ".csv";
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function usersView() {
+  if (!S.users) return null;
+  const rows = userRows();
+  const cols = [["email", "Email"], ["joined", "Joined"], ["status", "Status"], ["nickname", "Nickname"], ["card", "Their card"], ["twin", "Twin they're looking for"], ["artists", "Top artists"], ["chats", "Chats"], ["sent", "Msgs sent"], ["last", "Last active"]];
+  return h("div", null,
+    h("div", { class: "sec-h", style: "margin-top:28px" }, h("h2", null, `Users (${S.users.length})`),
+      h("div", { class: "row" },
+        h("input", { id: "userq", placeholder: "Search", style: "width:180px;padding:7px 12px;border-radius:99px", value: S.userQuery || "", oninput: (e) => { S.userQuery = e.target.value; render(); } }),
+        h("button", { class: "btn small", onclick: downloadUsersCsv }, "Download CSV"))),
+    rows.length ? h("div", { class: "tablewrap", style: "max-height:520px;overflow:auto" }, h("table", null,
+      h("tr", null, cols.map(([, l]) => h("th", { text: l }))),
+      rows.slice(0, 500).map((r) => h("tr", null, cols.map(([k]) => h("td", { text: r[k] })))))) : h("p", { class: "muted small", text: "No users match." }));
 }
 
 function renderAdmin() {

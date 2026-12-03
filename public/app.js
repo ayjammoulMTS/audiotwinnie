@@ -153,7 +153,7 @@ async function loadMe() {
   connectWs();
   await loadThreads();
   let start = null; try { start = localStorage.getItem("at_start"); } catch {}
-  if (start === "film" || start === "book") { S.start = start; if (S.profile) { S.mkind = start; try { localStorage.removeItem("at_start"); } catch {} } }
+  if (start === "film" || start === "book" || start === "music") { S.start = start; if (S.profile) { if (start !== "music") S.mkind = start; S.start = null; try { localStorage.removeItem("at_start"); } catch {} } }
   S.tab = S.profile ? "matches" : "card";
   if (S.profile) loadMatches();
   if (S.profile && !S.profile.music && S.mkind === "music") {
@@ -178,35 +178,57 @@ function renderAcct() {
 }
 
 // ---------- sign in / 18+ ----------
+// ---------- landing: pick music / films / books, then sign in ----------
+const PICK = {
+  music: { title: "Find your music twin", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>', label: "Music", sub: "Your Spotify Wrapped audio twin" },
+  film: { title: "Find your film twin", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>', label: "Films", sub: "From Letterboxd, or type them in" },
+  book: { title: "Find your book twin", icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v15H6.5A2.5 2.5 0 0 0 4 20.5 2.5 2.5 0 0 0 6.5 23H20"/></svg>', label: "Books", sub: "From Goodreads, or type them in" },
+};
+function pickIcon(k) { const i = h("span", { class: "pi pi-" + k }); i.innerHTML = PICK[k].icon; return i; }
+function pickTiles(onPick) {
+  return h("div", { class: "picks" }, ["music", "film", "book"].map((k) =>
+    h("button", { type: "button", class: "pick", onclick: () => onPick(k) }, pickIcon(k),
+      h("span", { class: "pt" }, h("b", { text: PICK[k].label }), h("span", { text: PICK[k].sub })),
+      h("span", { class: "pa", "aria-hidden": "true", text: "→" }))));
+}
 function renderSignIn() {
-  const f = h("form", { onsubmit: async (ev) => {
+  $("root").replaceChildren();
+  document.querySelectorAll("#hero [data-start]").forEach((b) => b.onclick = () => openStart(b.dataset.start));
+}
+function openStart(kind) {
+  try { localStorage.setItem("at_start", kind); } catch {}
+  const d = $("dlg");
+  const emailForm = h("form", { class: "startform", onsubmit: async (ev) => {
     ev.preventDefault();
-    const btn = f.querySelector("button"); btn.disabled = true;
+    const btn = emailForm.querySelector("button[type=submit]"); btn.disabled = true; err.textContent = "";
     try {
-      const d = await api("POST", "/api/auth/start", { email: val("email") });
-      f.replaceWith(h("div", { class: "panel" },
+      const r = await api("POST", "/api/auth/start", { email: val("email") });
+      body.replaceChildren(
         h("h2", null, "Check your email"),
-        h("p", null, "We sent a sign-in link to ", h("b", { text: val("email") || "your inbox" }), ". It works once and expires in 20 minutes. Check spam if it isn't there in a minute."),
-        d.devLink ? h("p", { class: "small" }, "Dev mode: ", h("a", { href: d.devLink }, "open sign-in link")) : null));
-    } catch (e) { notice(e.message); btn.disabled = false; }
+        h("p", { class: "muted" }, "We sent a sign-in link to ", h("b", { text: val("email") || "your inbox" }), ". It works once and expires in 20 minutes. Check spam if it isn't there in a minute."),
+        r.devLink ? h("p", { class: "small" }, "Dev mode: ", h("a", { href: r.devLink }, "open sign-in link")) : null);
+    } catch (e) { err.textContent = e.message; btn.disabled = false; }
   } },
-  h("div", { class: "panel", id: "signin" },
-    h("div", { id: "shotprev", class: "shotprev", hidden: true }),
-    h("h2", { id: "signinh" }, pendingTwin() ? "Save your twin card" : "Find your twin"),
-    h("p", { class: "muted", style: "margin:0" }, "Sign in with your email. No password, no Spotify login. We'll send you a one-tap link."),
-    h("label", { for: "email" }, "Email", h("input", { id: "email", type: "email", required: true, autocomplete: "email", placeholder: "you@example.com", maxlength: 254 })),
-    h("div", { class: "row" }, h("button", { class: "btn", type: "submit" }, "Email me a sign-in link")),
-    h("p", { class: "small muted", style: "margin:0" }, "By signing in you confirm you're 18+ and agree to the ", h("a", { href: "/privacy" }, "privacy policy and rules"), ".")));
-  $("root").replaceChildren(f);
-  $("heroShot").onchange = heroShot;
-  document.querySelectorAll("[data-start]").forEach((a) => a.onclick = (ev) => {
-    ev.preventDefault();
-    const k = a.dataset.start; try { localStorage.setItem("at_start", k); } catch {}
-    if ($("signinh")) $("signinh").textContent = k === "film" ? "Find your film twin" : "Find your book twin";
-    $("signin").scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => $("email").focus(), 400);
-  });
-  $("typeit").onclick = (ev) => { ev.preventDefault(); $("signin").scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => $("email").focus(), 400); };
-
+    h("label", { for: "email" }, "Your email", h("input", { id: "email", type: "email", required: true, autocomplete: "email", placeholder: "you@example.com", maxlength: 254 })),
+    h("button", { class: "btn", type: "submit" }, "Email me a sign-in link"),
+    h("p", { class: "small muted", style: "margin:0" }, "No password. We'll send you a one-tap link. By continuing you confirm you're 18+ and agree to the ", h("a", { href: "/privacy" }, "privacy policy and rules"), "."));
+  const err = h("p", { class: "err", role: "alert" });
+  const intro = kind === "music"
+    ? h("div", { class: "startstep" },
+        h("label", { class: "upload", for: "heroShot2" },
+          h("input", { id: "heroShot2", type: "file", accept: "image/*", onchange: heroShot }),
+          h("b", null, "Upload your Wrapped twin screenshot"),
+          h("span", { class: "muted", text: "Optional. We fill in your twin's details for you. The image isn't saved." })),
+        h("div", { id: "shotprev", class: "shotprev", hidden: true }))
+    : h("p", { class: "muted", style: "margin:0" }, kind === "film"
+        ? "After you sign in, add the films you loved: a Letterboxd screenshot, your Letterboxd username, or just type them."
+        : "After you sign in, add the books you loved: a Goodreads screenshot, or just type them.");
+  const body = h("div", { class: "startbody" }, h("div", { class: "starthead" }, pickIcon(kind), h("h2", { id: "signinh", text: PICK[kind].title })), intro, emailForm, err);
+  d.replaceChildren(h("button", { class: "dclose", type: "button", "aria-label": "Close", onclick: () => d.close() }, "×"), body);
+  d.classList.add("startdlg");
+  d.onclose = () => d.classList.remove("startdlg");
+  d.showModal();
+  if (kind !== "music") setTimeout(() => $("email") && $("email").focus(), 50);
 }
 function renderAdult() {
   $("hero").hidden = true;
@@ -277,6 +299,9 @@ function detailFields(prefix, d) {
     h("label", { for: prefix + "_sign" }, "Star sign", selectEl(prefix + "_sign", SIGNS, d.sign)),
     h("label", { for: prefix + "_time" }, "Listens most", selectEl(prefix + "_time", TIMES, d.time)));
 }
+function startBack() {
+  return h("button", { type: "button", class: "linkbtn back", onclick: () => { S.start = null; try { localStorage.removeItem("at_start"); } catch {} render(); } }, "← Choose something else");
+}
 function startChooser() {
   const b = (k, label) => h("button", { type: "button", "aria-pressed": String((S.start || "music") === k), onclick: () => { S.start = k; render(); } }, label);
   return h("div", { class: "startpick" }, h("span", { class: "muted", text: "Start with" }),
@@ -300,10 +325,14 @@ function renderBasic(kind) {
     h("div", { class: "row" }, h("button", { class: "btn", type: "submit" }, `Next: add your ${K.many}`)));
 }
 function renderCard() {
-  if (!S.profile && (S.start === "film" || S.start === "book")) return h("div", null, startChooser(), renderBasic(S.start));
+  if (!S.profile && !S.start && !pendingTwin()) return h("div", { class: "startpage" },
+    h("h2", null, "What do you want to match on?"),
+    h("p", { class: "muted" }, "Start with one. You can add the others any time."),
+    pickTiles((k) => { S.start = k; try { localStorage.setItem("at_start", k); } catch {} render(); }));
+  if (!S.profile && (S.start === "film" || S.start === "book")) return h("div", null, startBack(), renderBasic(S.start));
   const p = S.profile || {};
   const f = h("form", { id: "cardform", onsubmit: saveCard },
-    S.profile ? null : startChooser(),
+    S.profile ? null : startBack(),
     h("fieldset", null, h("legend", null, "Your twin's card"),
       h("label", { class: "upload", for: "shot" },
         h("input", { id: "shot", type: "file", accept: "image/*", onchange: readShot }),
@@ -357,7 +386,6 @@ async function heroShot(ev) {
   const f = ev.target.files && ev.target.files[0]; if (!f) return;
   const box = $("shotprev"); box.hidden = false;
   box.replaceChildren(h("p", { class: "muted", style: "margin:0" }, "Reading your screenshot…"));
-  box.scrollIntoView({ behavior: "smooth", block: "center" });
   try {
     const d = await ocrFile(f), t = d.fields || {};
     if (!d.found) throw new Error("Couldn't find the details in that image.");
@@ -365,11 +393,10 @@ async function heroShot(ev) {
     box.replaceChildren(
       h("span", { class: "badge", text: "Your twin" }),
       h("div", { class: "chips" }, [t.loc, t.age ? t.age + " y/o" : "", t.sign, t.time, joinedLabel(t.joined)].filter(Boolean).map((x) => h("span", { class: "chip hit", text: x }))),
-      h("p", { style: "margin:0" }, h("b", null, "Got it! "), "Enter your email to save it and see who matches. You can fix anything after."));
-    if ($("signinh")) $("signinh").textContent = "Save your twin card";
+      h("p", { style: "margin:0" }, h("b", null, "Got it. "), "Enter your email to save it and see who matches. You can fix anything after."));
     setTimeout(() => $("email") && $("email").focus(), 450);
   } catch (e) {
-    box.replaceChildren(h("p", { style: "margin:0" }, e.message + " No problem: sign in below and type the details in."));
+    box.replaceChildren(h("p", { style: "margin:0" }, e.message + " No problem: sign in and type the details in."));
   }
   ev.target.value = "";
 }

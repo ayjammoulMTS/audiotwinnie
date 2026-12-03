@@ -301,3 +301,54 @@ ol.steps li>span:last-child{color:var(--muted);font-size:14px}
 .mt-shared{margin:0!important;font-size:13.5px;color:var(--muted)}
 .mt-shared b{color:var(--ink)}
 @media (max-width:720px){.mt-film,.mt-book{transform:none;margin-left:0}}
+/* landing: music, film and book twins */
+.herocta{align-items:flex-start}
+.herocta .startrow{display:flex;flex-wrap:wrap;gap:10px;flex-basis:100%}
+.herocta .typeit{flex-basis:100%;font-size:14px;color:var(--muted)}
+.trio{display:grid;gap:12px}
+.trio .cs-mock{padding:12px 16px}
+.trio .mt-who{margin:10px 0 6px!important}
+.tr-music{transform:rotate(-2deg);border-color:rgb(196 242 91 / .5)!important}
+.tr-film{transform:rotate(1.5deg);margin-left:36px}
+.tr-book{transform:rotate(-1deg);margin-left:12px}
+.kinds3{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:56px;padding-top:40px;border-top:1px solid var(--line)}
+.kinds3 article{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+.kinds3 h3{font-size:1.25rem;margin:8px 0 6px}
+.kinds3 article>p:last-child{margin:0!important;font-size:14.5px!important}
+@media (max-width:720px){
+  .trio{margin-top:24px}.tr-music,.tr-film,.tr-book{transform:none;margin-left:0}
+  .kinds3{grid-template-columns:1fr;margin-top:36px;padding-top:28px}
+  .herocta .startrow .btn{flex:1}
+}
+.startpick{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 16px}
+.startpick .mode.kinds{margin:0}
+/* landing v4: simple and calm */
+.hero{padding:72px 0 40px;background:radial-gradient(900px 420px at 10% -10%,rgb(196 242 91 / .10),transparent 70%)}
+.herogrid{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:56px;align-items:center}
+.hero .eyebrow{display:inline-block;margin:0 0 20px;font-size:13px;font-weight:600;color:var(--accent);background:var(--accent-soft);border-radius:99px;padding:5px 12px}
+.hero h1{font-size:clamp(2.4rem,6vw,3.9rem);max-width:13ch;letter-spacing:-.03em}
+.hero .lede{font-size:1.15rem;max-width:40ch;margin:20px 0 0;color:var(--muted)}
+.hero .herocta{display:grid;gap:14px;justify-items:start;margin-top:32px}
+.hero .alt{margin:0;font-size:14.5px;color:var(--muted);max-width:none}
+.hero .alt a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--faint);text-underline-offset:3px}
+.hero .alt a:hover{text-decoration-color:var(--ink)}
+.trio{display:grid;gap:10px}
+.tcard{background:var(--raise);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.tk{font-size:12px;font-weight:700;color:var(--muted)}
+.tw{display:flex;align-items:center;gap:10px;margin:10px 0 4px!important;font-size:15px!important;color:var(--ink)!important}
+.tw i{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:800 13px var(--f);font-style:normal;color:#0E0E10}
+.tw span{margin-left:auto;font-size:13px;color:var(--muted)}
+.ts{margin:0!important;font-size:14px!important;color:var(--muted)!important;padding-left:38px}
+ol.how{grid-column:1/-1;list-style:none;padding:32px 0 0;margin:40px 0 0;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;counter-reset:how}
+ol.how li{display:grid;gap:6px;counter-increment:how}
+ol.how b{font-size:1rem}
+ol.how b:before{content:counter(how) ". ";color:var(--accent)}
+ol.how span{color:var(--muted);font-size:14.5px}
+#signin{margin:0 auto}
+@media (max-width:720px){
+  .hero{padding:40px 0 24px}
+  .herogrid{grid-template-columns:1fr;gap:28px}
+  .hero .herocta{justify-items:stretch}.hero .herocta .btn{text-align:center;justify-content:center}
+  ol.how{grid-template-columns:1fr;gap:20px;margin-top:8px;padding-top:24px}
+}
+ol.how li{align-content:start}

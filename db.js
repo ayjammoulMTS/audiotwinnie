@@ -159,6 +159,10 @@ CREATE TABLE IF NOT EXISTS shelves (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, kind)
 );
+ALTER TABLE profiles ALTER COLUMN self_loc DROP NOT NULL, ALTER COLUMN self_age DROP NOT NULL,
+  ALTER COLUMN self_sign DROP NOT NULL, ALTER COLUMN self_time DROP NOT NULL,
+  ALTER COLUMN twin_loc DROP NOT NULL, ALTER COLUMN twin_age DROP NOT NULL,
+  ALTER COLUMN twin_sign DROP NOT NULL, ALTER COLUMN twin_time DROP NOT NULL;
 CREATE INDEX IF NOT EXISTS shelves_items ON shelves USING GIN(items_norm);
 CREATE INDEX IF NOT EXISTS circle_messages_circle ON circle_messages(circle_id, id DESC);
 `;

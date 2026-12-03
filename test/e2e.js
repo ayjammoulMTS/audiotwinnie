@@ -68,6 +68,28 @@ const nextMsg = (ws, type) => new Promise((res) => { const f = (d) => { const m 
   r = await A.call("POST", "/api/shelves/film/import", { from: "not a valid user!!" });
   assert(r.status === 400, "bad Letterboxd username rejected");
 
+  // films/books only (no Wrapped card)
+  const E = await signup(`e${run}@test.dev`);
+  await E.call("POST", "/api/me/adult", { confirm: true });
+  r = await E.call("PUT", "/api/shelves/film", { items: ["Aftersun"] });
+  assert(r.status === 400, "shelf needs a nickname first");
+  r = await E.call("PUT", "/api/profile/basic", { handle: "filmonly", contact: "@e" });
+  assert(r.status === 200 && r.body.profile.music === false, "films-only profile saved");
+  r = await E.call("PUT", "/api/shelves/film", { items: ["Aftersun", "Past Lives"] });
+  assert(r.status === 200, "films-only person saved films");
+  r = await E.call("GET", "/api/shelves/film/matches");
+  assert(r.body.matches.some((x) => x.profile.handle === "leo"), "films-only person finds film twins");
+  r = await A.call("GET", "/api/shelves/film/matches");
+  assert(r.body.matches.some((x) => x.profile.handle === "filmonly" && x.profile.self === null), "others see the films-only person");
+  r = await E.call("GET", "/api/matches");
+  assert(r.status === 200 && !r.body.twins.length, "music matches empty without a Wrapped card");
+  r = await A.call("GET", "/api/matches");
+  assert(r.status === 200 && !r.body.near.some((x) => x.profile.handle === "filmonly"), "films-only person not in music matches");
+  r = await E.call("POST", "/api/threads", { userId: (await A.call("GET", "/api/me")).body.user.id });
+  assert(r.status === 200, "films-only person can say hi");
+  r = await E.call("PUT", "/api/profile", card({ loc: "Quito", age: 40, sign: "Virgo", time: "Morning" }, { loc: "Lima", age: 41, sign: "Libra", time: "Afternoon" }, ["SZA"], "@e", "filmonly"));
+  assert(r.status === 200 && r.body.profile.music === true, "films-only person can add a Wrapped card later");
+
   // live chat
   const wsB = new WebSocket(BASE.replace("http", "ws") + "/ws", { headers: { cookie: B.jar } });
   await new Promise((res, rej) => { wsB.on("open", res); wsB.on("error", rej); });
@@ -129,7 +151,7 @@ const nextMsg = (ws, type) => new Promise((res) => { const f = (d) => { const m 
   r = await C.call("DELETE", "/api/me");
   assert(r.status === 200 && (await C.call("GET", "/api/me")).body.user === null, "C deleted account");
   assert(!(await A.call("GET", "/api/matches")).body.near.some((x) => x.profile.handle === "aries"), "deleted user gone from matches");
-  assert(!(await A.call("GET", "/api/shelves/film/matches")).body.matches.length, "deleted user gone from film twins");
+  assert(!(await A.call("GET", "/api/shelves/film/matches")).body.matches.some((x) => x.profile.handle === "aries"), "deleted user gone from film twins");
   const priv = await (await fetch(BASE + "/privacy")).text();
   assert(priv.includes("Privacy and rules"), "privacy page serves");
   wsB.close();

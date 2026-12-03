@@ -152,8 +152,15 @@ async function loadMe() {
   $("hero").hidden = true;
   connectWs();
   await loadThreads();
+  let start = null; try { start = localStorage.getItem("at_start"); } catch {}
+  if (start === "film" || start === "book") { S.start = start; if (S.profile) { S.mkind = start; try { localStorage.removeItem("at_start"); } catch {} } }
   S.tab = S.profile ? "matches" : "card";
   if (S.profile) loadMatches();
+  if (S.profile && !S.profile.music && S.mkind === "music") {
+    try { S.shelves = await api("GET", "/api/shelves"); } catch {}
+    S.mkind = S.shelves && !S.shelves.film && S.shelves.book ? "book" : "film";
+  }
+  if (S.profile && S.mkind !== "music") loadShelf(S.mkind);
   render();
   let wantShare = false; try { wantShare = localStorage.getItem("at_share") === "1"; } catch {}
   let inv = null; try { inv = localStorage.getItem("at_circle"); } catch {}
@@ -192,6 +199,12 @@ function renderSignIn() {
     h("p", { class: "small muted", style: "margin:0" }, "By signing in you confirm you're 18+ and agree to the ", h("a", { href: "/privacy" }, "privacy policy and rules"), ".")));
   $("root").replaceChildren(f);
   $("heroShot").onchange = heroShot;
+  document.querySelectorAll("[data-start]").forEach((a) => a.onclick = (ev) => {
+    ev.preventDefault();
+    const k = a.dataset.start; try { localStorage.setItem("at_start", k); } catch {}
+    if ($("signinh")) $("signinh").textContent = k === "film" ? "Find your film twin" : "Find your book twin";
+    $("signin").scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => $("email").focus(), 400);
+  });
   $("typeit").onclick = (ev) => { ev.preventDefault(); $("signin").scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => $("email").focus(), 400); };
 
 }
@@ -264,9 +277,33 @@ function detailFields(prefix, d) {
     h("label", { for: prefix + "_sign" }, "Star sign", selectEl(prefix + "_sign", SIGNS, d.sign)),
     h("label", { for: prefix + "_time" }, "Listens most", selectEl(prefix + "_time", TIMES, d.time)));
 }
+function startChooser() {
+  const b = (k, label) => h("button", { type: "button", "aria-pressed": String((S.start || "music") === k), onclick: () => { S.start = k; render(); } }, label);
+  return h("div", { class: "startpick" }, h("span", { class: "muted", text: "Start with" }),
+    h("div", { class: "mode kinds", role: "group", "aria-label": "Start with" }, b("music", "♫ Spotify Wrapped"), b("film", "🎬 Films"), b("book", "📚 Books")));
+}
+function renderBasic(kind) {
+  const K = SHELF[kind];
+  return h("form", { id: "basicform", onsubmit: async (ev) => {
+    ev.preventDefault();
+    const btn = ev.target.querySelector("button[type=submit]"); btn.disabled = true;
+    try {
+      const d = await api("PUT", "/api/profile/basic", { handle: val("handle"), contact: val("contact") });
+      S.profile = d.profile; S.mkind = kind; S.start = null; try { localStorage.removeItem("at_start"); } catch {}
+      notice(""); setTab("matches"); loadShelf(kind);
+    } catch (e) { notice(e.message); btn.disabled = false; }
+  } },
+    h("fieldset", null, h("legend", null, "Find your " + K.twin.toLowerCase()),
+      h("p", { class: "hint" }, `Pick a nickname, then add the ${K.many} you loved. You can add your Spotify Wrapped card any time to find your music twin too.`),
+      h("label", { for: "handle" }, "Nickname (shown to others)", h("input", { id: "handle", required: true, maxlength: 32, placeholder: kind === "film" ? "e.g. aftersun-fan" : "e.g. pagebound" })),
+      h("label", { for: "contact" }, "Private contact (only shown after you both reveal)", h("input", { id: "contact", maxlength: 120, placeholder: "e.g. @yourhandle on Instagram" }))),
+    h("div", { class: "row" }, h("button", { class: "btn", type: "submit" }, `Next: add your ${K.many}`)));
+}
 function renderCard() {
+  if (!S.profile && (S.start === "film" || S.start === "book")) return h("div", null, startChooser(), renderBasic(S.start));
   const p = S.profile || {};
   const f = h("form", { id: "cardform", onsubmit: saveCard },
+    S.profile ? null : startChooser(),
     h("fieldset", null, h("legend", null, "Your twin's card"),
       h("label", { class: "upload", for: "shot" },
         h("input", { id: "shot", type: "file", accept: "image/*", onchange: readShot }),
@@ -371,7 +408,7 @@ async function saveCard(ev) {
       handle: val("handle"), self: det("me"), twin: det("tw"), genre: val("genre"), anthem: val("anthem"),
       artists: val("artists").split(",").map((s) => s.trim()).filter(Boolean), contact: val("contact"),
     });
-    const first = !S.profile; S.profile = d.profile; S.rooms = null; S.openRoom = null; try { localStorage.removeItem("at_pending"); } catch {} notice(""); toast("Card saved"); setTab("matches"); if (first) openShareCard(true);
+    const first = !S.profile || !S.profile.music; S.profile = d.profile; S.rooms = null; S.openRoom = null; try { localStorage.removeItem("at_pending"); } catch {} notice(""); toast("Card saved"); setTab("matches"); if (first) openShareCard(true);
   } catch (e) { notice(e.message); btn.disabled = false; }
 }
 async function deleteAccount() {
@@ -540,6 +577,7 @@ function renderShelfTab(kind) {
 }
 
 function renderMusicMatches() {
+  if (S.profile && !S.profile.music) return h("div", { class: "empty" }, h("p", { style: "margin-top:0" }, "Add your Spotify Wrapped card to find your music twin and people who share your top artists."), h("button", { class: "btn", onclick: () => setTab("card") }, "Add my Wrapped card"));
   if (!S.profile) return h("div", { class: "empty" }, h("p", null, "Save your card first, then your matches show up here."), h("button", { class: "btn", onclick: () => setTab("card") }, "Fill in my card"));
   if (!S.matches) return h("p", { class: "muted" }, "Looking for your twin…");
   const m = S.matches;
@@ -981,8 +1019,8 @@ function userRows() {
   const qy = (S.userQuery || "").toLowerCase();
   return (S.users || []).map((u) => ({
     email: u.email, joined: fmtTime(u.created_at), nickname: u.handle || "", 
-    card: u.handle ? `${u.self_loc}, ${u.self_age}, ${u.self_sign}, ${u.self_time}` : "(no card yet)",
-    twin: u.handle ? `${u.twin_loc}, ${u.twin_age}, ${u.twin_sign}, ${u.twin_time}` : "",
+    card: u.handle && !u.self_loc ? "(films/books only)" : u.handle ? `${u.self_loc}, ${u.self_age}, ${u.self_sign}, ${u.self_time}` : "(no card yet)",
+    twin: u.handle && u.twin_loc ? `${u.twin_loc}, ${u.twin_age}, ${u.twin_sign}, ${u.twin_time}` : "",
     artists: (u.artists || []).join(", "), chats: u.chats, sent: u.messages_sent,
     status: u.banned ? "banned" : !u.adult ? "not past 18+" : u.handle ? "active" : "no card",
     last: fmtTime(u.last_active),

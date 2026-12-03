@@ -251,7 +251,11 @@ function renderCard() {
   const p = S.profile || {};
   const f = h("form", { id: "cardform", onsubmit: saveCard },
     h("fieldset", null, h("legend", null, "Your twin's card"),
-      h("p", { class: "hint" }, "Copy what your Wrapped Audio Twin slide says about your twin."),
+      h("label", { class: "upload", for: "shot" },
+        h("input", { id: "shot", type: "file", accept: "image/*", onchange: readShot }),
+        h("b", null, "Upload your audio twin screenshot"),
+        h("span", { id: "shotmsg", class: "muted", text: "We'll fill in your twin's details for you. The image isn't saved." })),
+      h("p", { class: "hint" }, "No screenshot? Type in what your Wrapped Audio Twin card says."),
       detailFields("tw", p.twin)),
     h("fieldset", null, h("legend", null, "You"),
       h("p", { class: "hint" }, "Your own details, so your twin can recognise you. Use the city your twin's slide would show for you."),
@@ -271,6 +275,37 @@ function renderCard() {
       S.profile ? h("span", { class: "muted", text: "Your card is live." }) : null),
     h("div", { class: "row", style: "justify-content:flex-end" }, h("button", { type: "button", class: "linkbtn", onclick: deleteAccount }, "Delete my account and data")));
   return f;
+}
+// Shrink + boost contrast in the browser so the upload is small and easy to read.
+async function prepShot(file) {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, 1400 / bmp.width), w = Math.round(bmp.width * scale), hh = Math.round(bmp.height * scale);
+  const c = document.createElement("canvas"); c.width = w; c.height = hh;
+  const x = c.getContext("2d"); x.drawImage(bmp, 0, 0, w, hh);
+  const img = x.getImageData(0, 0, w, hh), d = img.data;
+  let sum = 0; for (let i = 0; i < d.length; i += 4) { const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; d[i] = d[i + 1] = d[i + 2] = g; sum += g; }
+  const avg = sum / (d.length / 4), inv = avg < 128;
+  for (let i = 0; i < d.length; i += 4) { let g = d[i]; if (inv) g = 255 - g; g = Math.max(0, Math.min(255, (g - 128) * 1.6 + 128)); d[i] = d[i + 1] = d[i + 2] = g; }
+  x.putImageData(img, 0, 0);
+  return new Promise((ok) => c.toBlob(ok, "image/png"));
+}
+async function readShot(ev) {
+  const f = ev.target.files && ev.target.files[0]; if (!f) return;
+  const msg = $("shotmsg"); msg.textContent = "Reading your screenshot…"; msg.className = "muted";
+  try {
+    const blob = await prepShot(f);
+    const r = await fetch("/api/ocr", { method: "POST", credentials: "same-origin", headers: { "content-type": "image/png", "x-audiotwinie": "1" }, body: blob });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "Couldn't read that image.");
+    const t = d.fields || {};
+    if (t.loc) $("tw_loc").value = t.loc;
+    if (t.age) $("tw_age").value = t.age;
+    if (t.sign) $("tw_sign").value = t.sign;
+    if (t.time) $("tw_time").value = t.time;
+    msg.textContent = d.found >= 4 ? "Filled in all 4 details. Check they look right." : d.found ? `Filled in ${d.found} of 4. Add the rest below.` : "Couldn't find the details in that image. Type them in below.";
+    msg.className = d.found ? "ok" : "muted";
+  } catch (e) { msg.textContent = e.message + " Type them in below instead."; }
+  ev.target.value = "";
 }
 async function saveCard(ev) {
   ev.preventDefault();

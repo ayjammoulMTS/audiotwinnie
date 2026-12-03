@@ -229,6 +229,19 @@ function details(v, name) {
   return { loc, age, sign, time };
 }
 
+// Screenshot of the Wrapped audio twin card -> twin details. Nothing is stored.
+app.post("/api/ocr", express.raw({ type: ["image/png", "image/jpeg", "image/webp"], limit: "3mb" }), wrap(async (req, res) => {
+  const u = needUser(req);
+  if (!limit(`ocr:${u.id}`, 12, 60 * 60_000)) throw new HttpError(429, "Too many uploads. Type the details in instead.");
+  if (!Buffer.isBuffer(req.body) || req.body.length < 100) throw new HttpError(400, "Upload a PNG or JPEG screenshot.");
+  const { readCard } = require("./ocr");
+  let r;
+  try { r = await Promise.race([readCard(req.body), new Promise((_, no) => setTimeout(() => no(new Error("timeout")), 25000))]); }
+  catch (e) { console.error("ocr", e.message); throw new HttpError(502, "Couldn't read that image. Type the details in instead."); }
+  const f = r.fields, found = ["loc", "age", "sign", "time"].filter((k) => f[k]).length;
+  A.track("ocr", req, { userId: u.id, path: String(found) });
+  res.json({ fields: f, found });
+}));
 app.put("/api/profile", wrap(async (req, res) => {
   const u = needAdult(req);
   rl(`profile:${u.id}`, 30, 3600_000);

@@ -198,3 +198,11 @@ td,th{border-bottom:1px solid var(--line);padding:10px 8px;text-align:left;verti
 .sharebtns .btn:first-child{grid-column:1/-1}
 .sharebtns .btn{padding-left:10px;padding-right:10px}
 @media (max-width:520px){.sharebar{flex-direction:column;align-items:stretch}.sharebar .btn{width:100%}}
+
+.upload{position:relative;display:grid;gap:4px;justify-items:center;text-align:center;border:2px dashed rgb(196 242 91 / .5);border-radius:var(--r);padding:20px 16px;cursor:pointer;background:rgb(196 242 91 / .06);margin-bottom:6px}
+.upload:hover{border-color:#C4F25B}
+.upload input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.upload b{color:#C4F25B;font-size:16px}
+.upload span{font-size:13px}
+.upload .ok{color:#C4F25B}
+.upload:focus-within{outline:2px solid #C4F25B;outline-offset:2px}

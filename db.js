@@ -150,6 +150,16 @@ CREATE TABLE IF NOT EXISTS circle_messages (
   song_title TEXT, song_artist TEXT, song_url TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS shelves (
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('film','book')),
+  items JSONB NOT NULL DEFAULT '[]',
+  items_norm TEXT[] NOT NULL DEFAULT '{}',
+  source TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, kind)
+);
+CREATE INDEX IF NOT EXISTS shelves_items ON shelves USING GIN(items_norm);
 CREATE INDEX IF NOT EXISTS circle_messages_circle ON circle_messages(circle_id, id DESC);
 `;
 

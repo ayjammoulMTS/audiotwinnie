@@ -74,4 +74,12 @@ async function readCard(buf) {
   return { fields: parse(data.text), text: data.text };
 }
 
-module.exports = { readCard, parse };
+// Plain text of any screenshot (used for Letterboxd / Goodreads shelves).
+async function readText(buf) {
+  const w = await worker();
+  const run = busy.then(() => w.recognize(buf));
+  busy = run.catch(() => {});
+  return (await run).data.text;
+}
+
+module.exports = { readCard, readText, parse };

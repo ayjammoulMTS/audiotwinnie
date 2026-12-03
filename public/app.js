@@ -1,7 +1,7 @@
 "use strict";
 const SIGNS = ["Aries","Taurus","Gemini","Cancer","Leo","Virgo","Libra","Scorpio","Sagittarius","Capricorn","Aquarius","Pisces"];
 const TIMES = ["Early morning","Morning","Afternoon","Early evening","Evening","Late night"];
-const S = { user: null, profile: null, tab: "card", matches: null, threads: [], openTid: null, msgs: [], mode: "text", ws: null, reports: null, mobileOpen: false };
+const S = { user: null, profile: null, tab: "card", matches: null, threads: [], openTid: null, msgs: [], mode: "text", ws: null, reports: null, mobileOpen: false, mkind: "music", shelves: null, shelfMatches: {}, shelfDraft: {}, shelfEdit: {} };
 
 // ---------- helpers ----------
 function h(tag, attrs, ...kids) {
@@ -214,7 +214,7 @@ function renderAdult() {
 // ---------- app shell ----------
 function setTab(t) {
   S.tab = t;
-  if (t === "matches") loadMatches();
+  if (t === "matches") { loadMatches(); if (S.mkind !== "music") loadShelf(S.mkind); }
   if (t === "admin") loadAdmin();
   if (t === "rooms") { loadRooms(); loadCircle(); }
   render();
@@ -417,7 +417,129 @@ function matchCard(it, isTwin) {
     p.anthem ? h("p", { class: "muted", style: "margin:0;font-size:13px", text: "Song of the year: " + p.anthem }) : null,
     h("button", { class: "btn small", onclick: () => startThread(p.id) }, threadWith(p.id) ? "Open chat" : "Say hi anonymously"));
 }
+const SHELF = {
+  film: { one: "film", many: "films", site: "Letterboxd", twin: "Film twin", verb: "watched", eg: "Past Lives · 2023\nAnora\nDune: Part Two",
+    shotHelp: "A screenshot of your Letterboxd Year in Review, favorite films, diary, or any list of films you loved.",
+    importLabel: "Letterboxd username", importPh: "e.g. davidehrlich", importHelp: "Pulls your latest diary entries. Your profile must be public." },
+  book: { one: "book", many: "books", site: "Goodreads", twin: "Book twin", verb: "read", eg: "Intermezzo · Sally Rooney\nJames · Percival Everett",
+    shotHelp: "A screenshot of your Goodreads Year in Books, your Read shelf, or any list of books you loved." },
+};
+function kindSwitch() {
+  const b = (k, label) => h("button", { type: "button", "aria-pressed": String(S.mkind === k), onclick: () => { S.mkind = k; if (k !== "music") loadShelf(k); render(); } }, label);
+  return h("div", { class: "mode kinds", role: "group", "aria-label": "Kind of twin" }, b("music", "♫ Music twin"), b("film", "🎬 Film twin"), b("book", "📚 Book twin"));
+}
 function renderMatches() {
+  if (S.profile && S.mkind !== "music") return h("div", null, kindSwitch(), renderShelfTab(S.mkind));
+  const music = renderMusicMatches();
+  return S.profile ? h("div", null, kindSwitch(), music) : music;
+}
+
+// ---------- film / book twins ----------
+async function loadShelf(kind) {
+  try {
+    if (!S.shelves) S.shelves = await api("GET", "/api/shelves");
+    if (S.shelves[kind]) S.shelfMatches[kind] = await api("GET", `/api/shelves/${kind}/matches`);
+    if (S.tab === "matches") render();
+  } catch (e) { if (e.status !== 429) notice(e.message); }
+}
+const itemLine = (it) => it.by ? it.t + " · " + it.by : it.t;
+function shelfLines(kind) { return ($("shelftext-" + kind) ? $("shelftext-" + kind).value : S.shelfDraft[kind] || "").split("\n").map((x) => x.trim()).filter(Boolean); }
+function addToDraft(kind, items) {
+  const have = shelfLines(kind), low = new Set(have.map((x) => x.toLowerCase().split(" · ")[0]));
+  let n = 0;
+  for (const it of items) { if (low.has(it.t.toLowerCase())) continue; low.add(it.t.toLowerCase()); have.push(itemLine(it)); n++; }
+  S.shelfDraft[kind] = have.join("\n");
+  if ($("shelftext-" + kind)) $("shelftext-" + kind).value = S.shelfDraft[kind];
+  return n;
+}
+async function shelfShot(kind, ev) {
+  const files = [...(ev.target.files || [])].slice(0, 6); if (!files.length) return;
+  const msg = $("shelfmsg"); msg.className = "muted";
+  let added = 0;
+  for (let i = 0; i < files.length; i++) {
+    msg.textContent = files.length > 1 ? `Reading screenshot ${i + 1} of ${files.length}…` : "Reading your screenshot…";
+    try {
+      const blob = await prepShot(files[i]);
+      const r = await fetch(`/api/shelves/${kind}/ocr`, { method: "POST", credentials: "same-origin", headers: { "content-type": "image/png", "x-audiotwinie": "1" }, body: blob });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "Couldn't read that image.");
+      added += addToDraft(kind, d.items || []);
+    } catch (e) { msg.textContent = e.message; }
+  }
+  msg.textContent = added ? `Added ${added} ${added === 1 ? SHELF[kind].one : SHELF[kind].many}. Delete any line that isn't a title, then save.` : `Couldn't find ${SHELF[kind].one} titles in that image. Type them in below.`;
+  msg.className = added ? "ok" : "muted";
+  ev.target.value = "";
+}
+async function shelfImport(kind, btn) {
+  const from = val("shelffrom-" + kind), msg = $("shelfmsg"); if (!from) return $("shelffrom-" + kind).focus();
+  btn.disabled = true; msg.className = "muted"; msg.textContent = "Importing from " + SHELF[kind].site + "…";
+  try {
+    const d = await api("POST", `/api/shelves/${kind}/import`, { from });
+    const n = addToDraft(kind, d.items || []); S.shelfSource = "import";
+    msg.textContent = `Added ${n} ${n === 1 ? SHELF[kind].one : SHELF[kind].many}. Keep the ones you loved, then save.`; msg.className = "ok";
+  } catch (e) { msg.textContent = e.message; }
+  btn.disabled = false;
+}
+async function saveShelf(kind, ev) {
+  ev.preventDefault();
+  const btn = ev.target.querySelector("button[type=submit]"); btn.disabled = true;
+  try {
+    const items = shelfLines(kind).map((l) => { const [t, ...rest] = l.split(" · "); return { t, by: rest.join(" · ") }; });
+    const d = await api("PUT", `/api/shelves/${kind}`, { items, source: S.shelfSource || "typed" });
+    S.shelves[kind] = d.shelf; S.shelfEdit[kind] = false; S.shelfDraft[kind] = null; S.shelfMatches[kind] = null; S.shelfSource = null;
+    toast(d.shelf ? "Saved. Looking for your " + SHELF[kind].twin.toLowerCase() + "…" : "Removed");
+    notice(""); render(); loadShelf(kind);
+  } catch (e) { notice(e.message); btn.disabled = false; }
+}
+function renderShelfEditor(kind) {
+  const K = SHELF[kind], cur = S.shelves && S.shelves[kind];
+  if (S.shelfDraft[kind] == null) S.shelfDraft[kind] = cur ? cur.items.map(itemLine).join("\n") : "";
+  return h("form", { id: "shelfform", onsubmit: (ev) => saveShelf(kind, ev) },
+    h("fieldset", null, h("legend", null, cur ? "Your " + K.many : "Find your " + K.twin.toLowerCase()),
+      h("p", { class: "hint" }, `Add the ${K.many} you loved this year. We match you with people who ${K.verb} the same ones, and rare picks count most. Your list is only used for matching; people see the titles you share.`),
+      h("label", { class: "upload", for: "shelfshot" },
+        h("input", { id: "shelfshot", type: "file", accept: "image/*", multiple: true, onchange: (ev) => shelfShot(kind, ev) }),
+        h("b", null, "Upload " + K.site + " screenshots"),
+        h("span", { class: "muted", text: K.shotHelp + " Images aren't saved." })),
+      K.importLabel ? h("div", { class: "importrow" },
+        h("label", { for: "shelffrom-" + kind }, "Or import from " + K.site, h("input", { id: "shelffrom-" + kind, maxlength: 200, placeholder: K.importPh, autocomplete: "off" })),
+        h("button", { type: "button", class: "btn ghost small", onclick: (ev) => shelfImport(kind, ev.currentTarget) }, "Import")) : null,
+      K.importHelp ? h("p", { class: "hint", style: "margin-top:-4px", text: K.importHelp }) : null,
+      h("p", { id: "shelfmsg", class: "muted", role: "status" }),
+      h("label", { for: "shelftext-" + kind }, `Your ${K.many}, one per line (up to 40)`,
+        h("textarea", { id: "shelftext-" + kind, rows: 9, maxlength: 6000, placeholder: K.eg, oninput: (ev) => { S.shelfDraft[kind] = ev.target.value; } }, S.shelfDraft[kind]))),
+    h("div", { class: "row" },
+      h("button", { class: "btn", type: "submit" }, cur ? "Save changes" : "Save and find my " + K.twin.toLowerCase()),
+      cur ? h("button", { type: "button", class: "linkbtn", onclick: () => { S.shelfEdit[kind] = false; S.shelfDraft[kind] = null; render(); } }, "Cancel") : null));
+}
+function shelfCard(kind, it) {
+  const p = it.profile, K = SHELF[kind], more = it.sharedCount - Math.min(it.shared.length, 5);
+  return h("article", { class: "mcard" },
+    h("div", { class: "mhead" }, avatar(p.handle),
+      h("div", { style: "min-width:0" }, h("span", { class: "badge green", text: K.twin }), h("h3", { text: p.handle }))),
+    h("p", { style: "margin:0;font-size:13.5px" }, h("span", { class: "muted", text: `You both ${K.verb} ` }), h("b", { text: it.shared.slice(0, 5).join(", ") }), more > 0 ? h("span", { class: "muted", text: ` and ${more} more` }) : null),
+    h("div", { style: "display:grid;gap:4px" },
+      h("div", { class: "row", style: "justify-content:space-between;font-size:12.5px" }, h("span", { class: "muted", text: `${it.sharedCount} shared of their ${it.theirCount}` }), h("span", { style: "font-family:var(--f-mono)", text: it.taste + "%" })),
+      h("div", { class: "meter" }, h("i", { style: "width:" + Math.max(it.taste, 3) + "%" }))),
+    p.self && p.self.loc ? h("p", { class: "muted", style: "margin:0;font-size:12.5px", text: "Close to " + p.self.loc }) : null,
+    h("button", { class: "btn small", onclick: () => startThread(p.id) }, threadWith(p.id) ? "Open chat" : "Say hi anonymously"));
+}
+function renderShelfTab(kind) {
+  const K = SHELF[kind];
+  if (!S.shelves) return h("p", { class: "muted" }, "Loading…");
+  const cur = S.shelves[kind];
+  if (!cur || S.shelfEdit[kind]) return renderShelfEditor(kind);
+  const m = S.shelfMatches[kind];
+  return h("div", null,
+    h("div", { class: "sharebar" }, h("div", null, h("b", null, `Your ${K.many}: ${cur.items.length}`), h("span", { class: "muted", text: cur.items.slice(0, 6).map((x) => x.t).join(", ") + (cur.items.length > 6 ? "…" : "") })),
+      h("button", { class: "btn ghost small", onclick: () => { S.shelfEdit[kind] = true; render(); } }, "Edit")),
+    h("div", { class: "sec-h" }, h("h2", null, K.twin + "s"), h("span", { class: "muted", text: `People who ${K.verb} the same ${K.many}. Rare picks in common rank highest.` })),
+    !m ? h("p", { class: "muted" }, "Looking…")
+      : m.matches.length ? h("div", { class: "cards" }, m.matches.map((it) => shelfCard(kind, it)))
+      : h("div", { class: "empty" }, h("p", { style: "margin-top:0" }, `Nobody shares your ${K.many} yet${m.total > 1 ? ` (${m.total} people have added theirs so far)` : ""}. Adding more titles widens the net, and new people are checked against you as they join.`), h("button", { class: "btn ghost small", onclick: share }, "Share Audiotwinie")));
+}
+
+function renderMusicMatches() {
   if (!S.profile) return h("div", { class: "empty" }, h("p", null, "Save your card first, then your matches show up here."), h("button", { class: "btn", onclick: () => setTab("card") }, "Fill in my card"));
   if (!S.matches) return h("p", { class: "muted" }, "Looking for your twin…");
   const m = S.matches;

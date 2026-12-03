@@ -91,13 +91,14 @@ function renderSignIn() {
         d.devLink ? h("p", { class: "small" }, "Dev mode: ", h("a", { href: d.devLink }, "open sign-in link")) : null));
     } catch (e) { notice(e.message); btn.disabled = false; }
   } },
-  h("div", { class: "panel" },
+  h("div", { class: "panel", id: "signin" },
     h("h2", null, "Find your twin"),
     h("p", { class: "muted", style: "margin:0" }, "Sign in with your email. No password, no Spotify login. We'll send you a one-tap link."),
     h("label", { for: "email" }, "Email", h("input", { id: "email", type: "email", required: true, autocomplete: "email", placeholder: "you@example.com", maxlength: 254 })),
     h("div", { class: "row" }, h("button", { class: "btn", type: "submit" }, "Email me a sign-in link")),
     h("p", { class: "small muted", style: "margin:0" }, "By signing in you confirm you're 18+ and agree to the ", h("a", { href: "/privacy" }, "privacy policy and rules"), ".")));
   $("root").replaceChildren(f);
+  $("cta").onclick = (ev) => { ev.preventDefault(); $("signin").scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => $("email").focus(), 400); };
 }
 function renderAdult() {
   $("hero").hidden = true;
@@ -302,7 +303,7 @@ function revealBox(t) {
   if (t.theyRevealed)
     return h("div", { class: "reveal" }, h("span", null, oh + " wants to swap contacts. Say yes and you'll both see each other's."),
       h("div", { class: "row" }, h("button", { class: "btn small", disabled: !hasContact, onclick: () => offer(true) }, "Yes, swap contacts"), needContact));
-  return h("div", { class: "reveal" }, h("span", null, "When it feels right, offer to swap contacts. Nothing is shared until you both agree."),
+  return h("div", { class: "reveal" }, h("span", null, "Swap contacts when it feels right. Nothing is shared until you both agree."),
     h("div", { class: "row" }, h("button", { class: "btn small ghost", disabled: !hasContact, onclick: () => offer(true) }, "Offer to swap contacts"), needContact));
 }
 function safetyMenu(t) {
@@ -336,8 +337,8 @@ function renderThread(t) {
           h("button", { class: "btn small", type: "submit" }, "Send song")));
   return h("div", { class: "thread" },
     h("div", { class: "thead" },
-      h("div", { class: "row", style: "justify-content:space-between" },
-        h("div", { class: "row" }, h("button", { class: "linkbtn back", onclick: () => { S.mobileOpen = false; render(); } }, "‹"), avatar(oh, true), h("h3", { text: oh })),
+      h("div", { class: "trow" },
+        h("div", { class: "who" }, h("button", { class: "linkbtn back", "aria-label": "Back to chats", onclick: () => { S.mobileOpen = false; render(); } }, "‹"), avatar(oh, true), h("h3", { text: oh })),
         safetyMenu(t)),
       chipsFor(t.other.self), revealBox(t)),
     msgs, compose);

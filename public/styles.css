@@ -291,3 +291,13 @@ ol.steps li>span:last-child{color:var(--muted);font-size:14px}
 .alsotwins{margin:14px 0 0;font-size:14px;color:var(--muted)}
 .alsotwins b{color:var(--ink)}
 #shelfmsg:empty{display:none}
+.alsotwins a{color:#C4F25B}
+.mt-cards{display:grid;gap:14px}
+.mt-film{transform:rotate(-1.5deg)}
+.mt-book{transform:rotate(1.5deg);margin-left:24px}
+.mt-who{display:flex;align-items:center;gap:10px;margin:14px 0 8px!important}
+.mt-who i{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font:800 14px var(--f);font-style:normal;color:#0E0E10}
+.mt-who span{margin-left:auto;font-size:12px;color:var(--muted)}
+.mt-shared{margin:0!important;font-size:13.5px;color:var(--muted)}
+.mt-shared b{color:var(--ink)}
+@media (max-width:720px){.mt-film,.mt-book{transform:none;margin-left:0}}

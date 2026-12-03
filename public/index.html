@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Audiotwinie · meet your Wrapped audio twin</title>
-<meta name="description" content="Found your Spotify Wrapped audio twin? Say hi anonymously, swap songs, and reveal contacts only when you both say yes.">
+<meta name="description" content="Found your Spotify Wrapped audio twin? Say hi anonymously, swap songs, and reveal contacts only when you both say yes. Find your film twin and book twin too.">
 <meta property="og:title" content="Audiotwinie · meet your Wrapped audio twin">
 <meta property="og:description" content="Say hi to your audio twin anonymously, swap songs, and reveal only when you both say yes.">
 <meta property="og:type" content="website">
@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="/styles.css?v=14">
+<link rel="stylesheet" href="/styles.css?v=15">
 </head>
 <body>
 <header class="top"><div class="wrap">
@@ -31,7 +31,7 @@
       <label class="btn big" for="heroShot" id="cta">Upload your twin screenshot<input id="heroShot" type="file" accept="image/*" hidden></label>
       <a class="btn ghost big" href="#signin" id="typeit">Type it in instead</a>
     </div>
-    <p class="alsotwins">New: find your <b>film twin</b> from Letterboxd and your <b>book twin</b> from Goodreads too.</p>
+    <p class="alsotwins">New: find your <b>film twin</b> from Letterboxd and your <b>book twin</b> from Goodreads too. <a href="#moretwins">See how</a></p>
    </div>
     <div class="pair" aria-hidden="true">
       <div class="pass you">
@@ -63,6 +63,25 @@
           <li><b class="bar" style="width:54%"></b><span>added by moonrise</span></li>
           <li><b class="bar" style="width:64%"></b><span>added by you</span></li>
         </ol>
+      </div>
+    </div>
+    <div class="circlesec moretwins" id="moretwins">
+      <div class="cs-text">
+        <p class="cs-k" style="color:#8FD3FF!important">New · not just music</p>
+        <h2>Your film twin and book twin.</h2>
+        <p>Add the films you loved from Letterboxd and the books you loved from Goodreads. Upload a screenshot of your Year in Review or Year in Books, import your Letterboxd diary, or just type them in. We match you with people who loved the same titles, and the rare ones count most.</p>
+      </div>
+      <div class="mt-cards" aria-hidden="true">
+        <div class="cs-mock mt-film">
+          <div class="cs-head"><span>🎬 Film twin</span><span>Letterboxd</span></div>
+          <p class="mt-who"><i style="background:#8FD3FF">N</i><b>nightowl</b><span>Lisbon</span></p>
+          <p class="mt-shared">You both loved <b>Aftersun, Perfect Days, Past Lives</b></p>
+        </div>
+        <div class="cs-mock mt-book">
+          <div class="cs-head"><span>📚 Book twin</span><span>Goodreads</span></div>
+          <p class="mt-who"><i style="background:#F7A1D0">S</i><b>pagebound</b><span>Seoul</span></p>
+          <p class="mt-shared">You both loved <b>Intermezzo, Orbital, James</b></p>
+        </div>
       </div>
     </div>
   </div>

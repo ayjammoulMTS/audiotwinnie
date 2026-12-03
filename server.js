@@ -236,9 +236,11 @@ let lookingCache = { n: 0, at: 0 };
 app.get("/api/public/count", wrap(async (req, res) => {
   if (Date.now() - lookingCache.at > 60_000) {
     const { rows } = await q(`SELECT count(*)::int AS n FROM profiles p JOIN users u ON u.id = p.user_id WHERE NOT u.banned`);
-    lookingCache = { n: rows[0].n, at: Date.now() };
+    // Visits = unique visitors per day, summed (visitor ids reset daily, so this is visits, not people).
+    const v = await q(`SELECT count(DISTINCT (visitor, date_trunc('day', at)))::int AS n FROM events WHERE kind = 'view'`);
+    lookingCache = { n: rows[0].n, visits: v.rows[0].n, at: Date.now() };
   }
-  res.set("Cache-Control", "public, max-age=60").json({ looking: lookingCache.n });
+  res.set("Cache-Control", "public, max-age=60").json({ looking: lookingCache.n, visits: lookingCache.visits || 0 });
 }));
 
 // Screenshot of the Wrapped audio twin card -> twin details. Nothing is stored.

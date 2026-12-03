@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="/styles.css?v=8">
+<link rel="stylesheet" href="/styles.css?v=9">
 </head>
 <body>
 <header class="top"><div class="wrap">
@@ -22,7 +22,9 @@
 </div></header>
 
 <section class="hero" id="hero">
-  <div class="wrap">
+  <div class="wrap herogrid">
+   <div class="herotext">
+    <p class="kicker"><i aria-hidden="true"></i>Wrapped just gave millions of people an audio twin. Yours might already be here.</p>
     <h1>Met your audio twin? <em>Say hi.</em></h1>
     <p>Wrapped showed you someone who listens just like you. Find them here, chat anonymously, swap songs, and share contacts only if you both want to.</p>
     <div class="herocta">
@@ -30,10 +32,16 @@
       <a class="linkbtn" href="#signin" id="typeit">No screenshot? Type it in</a>
       <p class="looking" id="looking" hidden></p>
     </div>
+   </div>
+    <div class="orb" aria-hidden="true">
+      <span class="c a"></span><span class="c b"></span>
+      <span class="eq"><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="fl f1">late night 🌙</span><span class="fl f2">same top artists 🎧</span><span class="fl f3">say hi 👋</span>
+    </div>
     <div class="steps">
-      <div class="step"><span class="n">1</span><b>Add your twin card</b><span>Upload your Wrapped screenshot, or type it in.</span></div>
-      <div class="step"><span class="n">2</span><b>Get matched</b><span>Your twin, plus near twins who love the same artists.</span></div>
-      <div class="step"><span class="n">3</span><b>Chat and swap songs</b><span>Stay anonymous until you both choose to reveal.</span></div>
+      <div class="step"><span class="n">📸</span><b>Add your twin card</b><span>Upload your Wrapped screenshot, or type it in.</span></div>
+      <div class="step"><span class="n">✨</span><b>Get matched</b><span>Your twin, plus near twins who love the same artists.</span></div>
+      <div class="step"><span class="n">💬</span><b>Chat and swap songs</b><span>Stay anonymous until you both choose to reveal.</span></div>
     </div>
   </div>
 </section>
@@ -45,6 +53,6 @@
 </main>
 
 <dialog id="dlg"></dialog>
-<script src="/app.js?v=8" defer></script>
+<script src="/app.js?v=9" defer></script>
 </body>
 </html>

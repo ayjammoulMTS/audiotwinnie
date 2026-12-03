@@ -335,7 +335,10 @@ async function loadCount() {
   try {
     const d = await fetch("/api/public/count").then((r) => r.json());
     const el = $("looking");
-    if (el && d.looking >= 10) { el.textContent = d.looking.toLocaleString() + " people are looking for their twin"; el.hidden = false; }
+    const bits = [];
+    if (d.looking >= 10) bits.push(d.looking.toLocaleString() + " people are looking for their twin");
+    if (d.visits >= 100) bits.push(d.visits.toLocaleString() + " visits so far");
+    if (el && bits.length) { el.textContent = bits.join(" · "); el.hidden = false; }
   } catch {}
 }
 async function readShot(ev) {

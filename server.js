@@ -11,6 +11,7 @@ const { q, migrate, pool } = require("./db");
 const { limit } = require("./ratelimit");
 const { sendLoginEmail, emailConfigured } = require("./email");
 const M = require("./matching");
+const A = require("./analytics");
 
 const PORT = Number(process.env.PORT || 3000);
 const PROD = process.env.NODE_ENV === "production";
@@ -119,6 +120,7 @@ app.post("/api/auth/start", wrap(async (req, res) => {
   const t = token();
   await q(`INSERT INTO login_tokens (token_hash, email, expires_at) VALUES ($1, $2, now() + interval '20 minutes')`, [sha(t), email]);
   const link = `${APP_URL}/?login=${encodeURIComponent(t)}`;
+  A.track("login_requested", req);
   if (emailConfigured()) {
     await sendLoginEmail(email, link);
     return res.json({ sent: true });
@@ -140,10 +142,11 @@ app.post("/api/auth/verify", wrap(async (req, res) => {
   if (!rows[0]) throw bad("That sign-in link has expired or was already used. Request a new one.");
   const email = rows[0].email;
   const u = (await q(
-    `INSERT INTO users (email) VALUES ($1) ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email RETURNING *`,
+    `INSERT INTO users (email) VALUES ($1) ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email RETURNING *, (xmax = 0) AS inserted`,
     [email]
   )).rows[0];
   if (u.banned) throw new HttpError(403, "This account has been suspended.");
+  A.track(u.inserted ? "signup" : "login", req, { userId: u.id });
   const sid = token();
   await q(`INSERT INTO sessions (id_hash, user_id, expires_at) VALUES ($1, $2, now() + ($3 || ' days')::interval)`, [sha(sid), u.id, String(SESSION_DAYS)]);
   q(`DELETE FROM login_tokens WHERE expires_at < now() - interval '1 day'`).catch(() => {});
@@ -156,6 +159,14 @@ app.post("/api/auth/logout", wrap(async (req, res) => {
   res.setHeader("Set-Cookie", cookie.serialize(COOKIE, "", { path: "/", maxAge: 0 }));
   res.json({ ok: true });
 }));
+
+// ---------- analytics beacon ----------
+app.post("/api/track", (req, res) => {
+  if (!limit(`track:${clientIp(req)}`, 30, 60_000)) return res.status(204).end();
+  const b = req.body || {};
+  A.track("view", req, { userId: req.user ? req.user.id : null, path: String(b.path || "/"), source: A.sourceOf(String(b.ref || ""), b.s) });
+  res.status(204).end();
+});
 
 // ---------- me / profile ----------
 function profileOut(p, { own = false } = {}) {
@@ -190,7 +201,8 @@ app.get("/api/me", wrap(async (req, res) => {
 app.post("/api/me/adult", wrap(async (req, res) => {
   const u = needUser(req);
   if (req.body.confirm !== true) throw bad("Please confirm you're 18 or older.");
-  await q(`UPDATE users SET adult_confirmed_at = now() WHERE id = $1 AND adult_confirmed_at IS NULL`, [u.id]);
+  const r = await q(`UPDATE users SET adult_confirmed_at = now() WHERE id = $1 AND adult_confirmed_at IS NULL`, [u.id]);
+  if (r.rowCount) A.track("adult", req, { userId: u.id });
   res.json({ ok: true });
 }));
 
@@ -221,6 +233,7 @@ app.put("/api/profile", wrap(async (req, res) => {
   rl(`profile:${u.id}`, 30, 3600_000);
   const b = req.body || {};
   const handle = str(b.handle, 32, { required: true, name: "Nickname" });
+  const isFirstCard = !(await getProfile(u.id));
   const self = details(b.self, "Your");
   const twin = details(b.twin, "Twin");
   const genre = str(b.genre, 40, { name: "Genre" });
@@ -246,6 +259,7 @@ app.put("/api/profile", wrap(async (req, res) => {
     [u.id, handle, self.loc, self.age, self.sign, self.time, twin.loc, twin.age, twin.sign, twin.time,
       genre, anthem, artists, [...seen], contact]
   );
+  if (isFirstCard) A.track("card", req, { userId: u.id });
   res.json({ profile: profileOut(await getProfile(u.id), { own: true }) });
 }));
 
@@ -361,6 +375,7 @@ app.post("/api/threads", wrap(async (req, res) => {
     [a, b, u.id]
   );
   const t = await loadThread(rows[0].id, u.id);
+  A.track("thread", req, { userId: u.id });
   pushThread(t);
   res.json({ thread: threadOut(t, u.id) });
 }));
@@ -421,6 +436,7 @@ app.post("/api/threads/:id/messages", wrap(async (req, res) => {
   const side = String(t.user_a) === String(u.id) ? "a" : "b";
   await q(`UPDATE threads SET last_msg_id=$2, last_from=$3, preview=$4, last_at=now(), read_${side}=$2 WHERE id=$1`, [t.id, m.id, u.id, preview]);
   const out = msgOut(m);
+  A.track(kind === "song" ? "song" : "message", req, { userId: u.id });
   sendTo([t.user_a, t.user_b], { type: "message", threadId: Number(t.id), message: out });
   pushThread(await loadThread(t.id, u.id));
   res.json({ message: out });
@@ -441,6 +457,7 @@ app.post("/api/threads/:id/reveal", wrap(async (req, res) => {
   const on = req.body.reveal !== false;
   await q(`UPDATE threads SET reveal_${side} = $2 WHERE id = $1 AND NOT (reveal_a AND reveal_b)`, [t.id, on]);
   const t2 = await loadThread(t.id, u.id);
+  if (t2.reveal_a && t2.reveal_b && !(t.reveal_a && t.reveal_b)) A.track("reveal", req, { userId: u.id });
   pushThread(t2);
   res.json({ thread: threadOut(t2, u.id) });
 }));
@@ -488,6 +505,10 @@ app.get("/api/admin/reports", wrap(async (req, res) => {
       (SELECT count(*) FROM threads)::int AS chats, (SELECT count(*) FROM messages)::int AS messages,
       (SELECT count(*) FROM threads WHERE reveal_a AND reveal_b)::int AS reveals`)).rows[0];
   res.json({ reports: rows, stats });
+}));
+app.get("/api/admin/analytics", wrap(async (req, res) => {
+  needAdmin(req);
+  res.json(await A.report(req.query.days));
 }));
 app.post("/api/admin/reports/:id", wrap(async (req, res) => {
   needAdmin(req);

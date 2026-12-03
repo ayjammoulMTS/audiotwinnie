@@ -148,6 +148,13 @@ dialog::backdrop{background:rgb(0 0 0 / .65)}
 dialog form{gap:14px}
 table{border-collapse:collapse;width:100%;font-size:13px}
 td,th{border-bottom:1px solid var(--line);padding:10px 8px;text-align:left;vertical-align:top}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:8px}
+.stat{background:var(--raise);border-radius:var(--r);padding:14px;display:grid;gap:2px}
+.stat b{font-size:1.9rem;font-weight:800;letter-spacing:-.02em}
+.sub{font-size:1.05rem;margin:22px 0 8px}
+.tablewrap{overflow-x:auto;background:var(--raise);border-radius:var(--r)}
+.tablewrap td,.tablewrap th{white-space:nowrap}
+.daybtns .tab{padding:5px 12px;font-size:12.5px}
 .prose{max-width:68ch}
 .prose h1{font-size:2.2rem;margin-top:24px}
 .prose h2{margin:28px 0 8px;font-size:1.2rem}

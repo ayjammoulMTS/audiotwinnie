@@ -43,8 +43,16 @@ async function share() {
 }
 
 // ---------- boot ----------
+function trackView() {
+  const params = new URLSearchParams(location.search);
+  const src = params.get("s") || params.get("utm_source") || params.get("ref") || "";
+  fetch("/api/track", { method: "POST", keepalive: true, credentials: "same-origin",
+    headers: { "content-type": "application/json", "x-audiotwinie": "1" },
+    body: JSON.stringify({ path: location.pathname, ref: document.referrer, s: src }) }).catch(() => {});
+}
 async function boot() {
   const params = new URLSearchParams(location.search);
+  if (!params.get("login")) trackView();
   const login = params.get("login");
   if (login) {
     history.replaceState(null, "", "/");
@@ -135,7 +143,7 @@ function render() {
   const tab = (id, label, n) => h("button", { class: "tab", role: "tab", "aria-selected": String(S.tab === id), onclick: () => setTab(id) }, label, n ? h("span", { class: "n", text: n }) : null);
   const nav = h("nav", { class: "tabs", role: "tablist" },
     tab("card", "Your card"), tab("matches", "Matches", nMatches), tab("inbox", "Inbox", unread),
-    S.user.admin ? tab("admin", "Admin") : null);
+    S.user.admin ? tab("admin", "Stats") : null);
   let view;
   if (S.tab === "card") view = renderCard();
   else if (S.tab === "matches") view = renderMatches();
@@ -436,15 +444,52 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // ---------- admin ----------
+let adminTimer = null;
 async function loadAdmin() {
-  try { S.reports = await api("GET", "/api/admin/reports"); render(); } catch (e) { notice(e.message); }
+  try {
+    const [reports, stats] = await Promise.all([api("GET", "/api/admin/reports"), api("GET", "/api/admin/analytics?days=" + (S.statDays || 7))]);
+    S.reports = reports; S.stats = stats; if (S.tab === "admin") render();
+  } catch (e) { notice(e.message); }
+  clearTimeout(adminTimer);
+  adminTimer = setTimeout(() => { if (S.tab === "admin" && !document.hidden) loadAdmin(); }, 30000);
 }
+function statsView() {
+  const st = S.stats; if (!st) return null;
+  const tile = (label, big, small) => h("div", { class: "stat" }, h("span", { class: "muted small", text: label }), h("b", { text: String(big) }), small ? h("span", { class: "muted small", text: small }) : null);
+  const f = Object.fromEntries(st.funnel.map((x) => [x.kind, x]));
+  const dayBtn = (d, l) => h("button", { class: "tab", "aria-selected": String((S.statDays || 7) === d), onclick: () => { S.statDays = d; loadAdmin(); } }, l);
+  const table = (cols, rows) => rows.length ? h("div", { class: "tablewrap" }, h("table", null, h("tr", null, cols.map(([, l]) => h("th", { text: l }))), rows.map((r) => h("tr", null, cols.map(([k]) => h("td", { text: r[k] })))))) : h("p", { class: "muted small", text: "No data yet." });
+  return h("div", { class: "stats" },
+    h("div", { class: "sec-h" }, h("h2", null, "Analytics"), h("div", { class: "row daybtns" }, dayBtn(1, "24h"), dayBtn(7, "7 days"), dayBtn(30, "30 days"))),
+    h("p", { class: "muted small", style: "margin:-6px 0 12px" }, "Live, refreshes every 30 seconds. Times are Pacific. Big number is the selected period."),
+    h("div", { class: "tiles" },
+      tile("Unique visitors", f.view.uniqueVisitors, f.view.uniqueVisitors24 + " in 24h"),
+      tile("New accounts", f.signup.total, f.signup.last24 + " in 24h"),
+      tile("Cards saved", f.card.total, f.card.last24 + " in 24h"),
+      tile("Chats started", f.thread.total, f.thread.last24 + " in 24h"),
+      tile("Messages", f.message.total + f.song.total, f.song.total + " were songs"),
+      tile("Mutual reveals", f.reveal.total, f.reveal.last24 + " in 24h")),
+    h("h3", { class: "sub" }, "Funnel"),
+    table([["label", "Step"], ["total", "Period"], ["last24", "Last 24h"]], st.funnel.map((x) => ({ ...x, total: x.kind === "view" ? `${x.total} (${x.uniqueVisitors} unique)` : x.total }))),
+    h("h3", { class: "sub" }, "Where visitors come from"),
+    h("p", { class: "muted small", style: "margin:0 0 8px" }, "Add ?s=tiktok (or instagram, reddit…) to links you post to track each channel."),
+    table([["source", "Source"], ["visitors", "Visitors"]], st.sources),
+    h("h3", { class: "sub" }, "By day"),
+    table([["day", "Day"], ["visitors", "Visitors"], ["signups", "Sign-ups"], ["cards", "Cards"], ["chats", "Chats"], ["messages", "Msgs"], ["reveals", "Reveals"]], st.byDay),
+    h("h3", { class: "sub" }, "Last 24 hours by hour"),
+    table([["hour", "Hour"], ["visitors", "Visitors"], ["signups", "Sign-ups"]], st.byHour),
+    h("h3", { class: "sub" }, "Devices"),
+    table([["device", "Device"], ["visitors", "Visitors"]], st.devices),
+    h("p", { class: "muted small" }, `All time: ${st.allTime.users} accounts · ${st.allTime.cards} cards · ${st.allTime.chats} chats · ${st.allTime.messages} messages · ${st.allTime.reveals} mutual reveals`),
+    h("h2", { style: "margin:28px 0 12px" }, "Reports"));
+}
+
 function renderAdmin() {
   if (!S.reports) return h("p", { class: "muted" }, "Loading…");
   const st = S.reports.stats;
   const act = (id, action) => api("POST", `/api/admin/reports/${id}`, { action }).then(loadAdmin).catch((e) => notice(e.message));
   return h("div", null,
-    h("p", { class: "muted" }, `${st.users} accounts · ${st.cards} cards · ${st.chats} chats · ${st.messages} messages · ${st.reveals} mutual reveals`),
+    statsView(),
     S.reports.reports.length ? h("table", null,
       h("tr", null, ["When", "Reported", "Reason", "Details", ""].map((x) => h("th", { text: x }))),
       S.reports.reports.map((r) => h("tr", null,

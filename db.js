@@ -118,6 +118,8 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_at ON events(at);
 CREATE INDEX IF NOT EXISTS events_kind_at ON events(kind, at);
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS share_nudged_at TIMESTAMPTZ;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS self_joined TEXT;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS twin_joined TEXT;
 `;
 
 async function migrate() {

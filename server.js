@@ -175,13 +175,13 @@ function profileOut(p, { own = false } = {}) {
   const out = {
     id: Number(p.user_id),
     handle: p.handle,
-    self: { loc: p.self_loc, age: p.self_age, sign: p.self_sign, time: p.self_time },
+    self: { loc: p.self_loc, age: p.self_age, sign: p.self_sign, time: p.self_time, joined: p.self_joined || null },
     genre: p.genre,
     anthem: p.anthem,
     artists: p.artists,
   };
   if (own) {
-    out.twin = { loc: p.twin_loc, age: p.twin_age, sign: p.twin_sign, time: p.twin_time };
+    out.twin = { loc: p.twin_loc, age: p.twin_age, sign: p.twin_sign, time: p.twin_time, joined: p.twin_joined || null };
     out.contact = p.contact;
   }
   return out;
@@ -226,20 +226,32 @@ function details(v, name) {
   if (!M.SIGNS.includes(sign)) throw bad(`Pick a star sign for ${name.toLowerCase()}.`);
   const time = str(v.time, 20, { required: true, name: `${name} listening time` });
   if (!M.TIMES.includes(time)) throw bad(`Pick a listening time for ${name.toLowerCase()}.`);
-  return { loc, age, sign, time };
+  let joined = v.joined ? String(v.joined) : null;
+  if (joined && !(/^(20[0-3]\d)-(0[1-9]|1[0-2])$/.test(joined) && Number(joined.slice(0, 4)) >= 2006)) joined = null;
+  return { loc, age, sign, time, joined };
 }
+
+// Public social proof: real count of people with a card.
+let lookingCache = { n: 0, at: 0 };
+app.get("/api/public/count", wrap(async (req, res) => {
+  if (Date.now() - lookingCache.at > 60_000) {
+    const { rows } = await q(`SELECT count(*)::int AS n FROM profiles p JOIN users u ON u.id = p.user_id WHERE NOT u.banned`);
+    lookingCache = { n: rows[0].n, at: Date.now() };
+  }
+  res.set("Cache-Control", "public, max-age=60").json({ looking: lookingCache.n });
+}));
 
 // Screenshot of the Wrapped audio twin card -> twin details. Nothing is stored.
 app.post("/api/ocr", express.raw({ type: ["image/png", "image/jpeg", "image/webp"], limit: "3mb" }), wrap(async (req, res) => {
-  const u = needUser(req);
-  if (!limit(`ocr:${u.id}`, 12, 60 * 60_000)) throw new HttpError(429, "Too many uploads. Type the details in instead.");
+  const u = req.user || null;
+  if (!limit(u ? `ocr:${u.id}` : `ocrip:${clientIp(req)}`, 12, 60 * 60_000)) throw new HttpError(429, "Too many uploads. Type the details in instead.");
   if (!Buffer.isBuffer(req.body) || req.body.length < 100) throw new HttpError(400, "Upload a PNG or JPEG screenshot.");
   const { readCard } = require("./ocr");
   let r;
   try { r = await Promise.race([readCard(req.body), new Promise((_, no) => setTimeout(() => no(new Error("timeout")), 25000))]); }
   catch (e) { console.error("ocr", e.message); throw new HttpError(502, "Couldn't read that image. Type the details in instead."); }
   const f = r.fields, found = ["loc", "age", "sign", "time"].filter((k) => f[k]).length;
-  A.track("ocr", req, { userId: u.id, path: String(found) });
+  A.track("ocr", req, { userId: u ? u.id : null, path: String(found) });
   res.json({ fields: f, found });
 }));
 app.put("/api/profile", wrap(async (req, res) => {
@@ -265,13 +277,13 @@ app.put("/api/profile", wrap(async (req, res) => {
   }
   await q(
     `INSERT INTO profiles (user_id, handle, self_loc, self_age, self_sign, self_time, twin_loc, twin_age, twin_sign, twin_time,
-        genre, anthem, artists, artists_norm, contact, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15, now())
+        genre, anthem, artists, artists_norm, contact, self_joined, twin_joined, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17, now())
      ON CONFLICT (user_id) DO UPDATE SET handle=$2, self_loc=$3, self_age=$4, self_sign=$5, self_time=$6,
         twin_loc=$7, twin_age=$8, twin_sign=$9, twin_time=$10, genre=$11, anthem=$12, artists=$13, artists_norm=$14,
-        contact=$15, updated_at=now()`,
+        contact=$15, self_joined=$16, twin_joined=$17, updated_at=now()`,
     [u.id, handle, self.loc, self.age, self.sign, self.time, twin.loc, twin.age, twin.sign, twin.time,
-      genre, anthem, artists, [...seen], contact]
+      genre, anthem, artists, [...seen], contact, self.joined, twin.joined]
   );
   if (isFirstCard) A.track("card", req, { userId: u.id });
   res.json({ profile: profileOut(await getProfile(u.id), { own: true }) });

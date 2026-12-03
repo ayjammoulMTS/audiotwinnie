@@ -18,7 +18,10 @@ function fit(card, self) {
     sign: card.sign === self.sign,
     time: card.time === self.time,
   };
-  return { hits, score: Object.values(hits).filter(Boolean).length };
+  const score = Object.values(hits).filter(Boolean).length;
+  // "Joined Spotify" month is optional; it only counts when both sides gave it.
+  if (card.joined && self.joined) hits.joined = card.joined === self.joined;
+  return { hits, score };
 }
 function taste(a, b) {
   const B = new Set(b.artists_norm || []);
@@ -30,8 +33,8 @@ function taste(a, b) {
   const shared = (b.artists || []).filter((x) => sharedN.includes(norm(x)));
   return { score: s, shared, genre: sameGenre };
 }
-const selfOf = (p) => ({ loc: p.self_loc, age: p.self_age, sign: p.self_sign, time: p.self_time });
-const twinOf = (p) => ({ loc: p.twin_loc, age: p.twin_age, sign: p.twin_sign, time: p.twin_time });
+const selfOf = (p) => ({ loc: p.self_loc, age: p.self_age, sign: p.self_sign, time: p.self_time, joined: p.self_joined });
+const twinOf = (p) => ({ loc: p.twin_loc, age: p.twin_age, sign: p.twin_sign, time: p.twin_time, joined: p.twin_joined });
 
 function rank(me, twinRows, nearRows) {
   const twins = [], near = [], used = new Set();
@@ -41,7 +44,8 @@ function rank(me, twinRows, nearRows) {
     used.add(String(p.user_id));
     twins.push({ p, ab, ba, t: taste(me, p), mutual: ab.score === 4 && ba.score === 4 });
   }
-  twins.sort((x, y) => (y.mutual - x.mutual) || ((y.ab.score + y.ba.score) - (x.ab.score + x.ba.score)) || (y.t.score - x.t.score));
+  const jb = (t) => (t.ab.hits.joined === true) + (t.ba.hits.joined === true) - (t.ab.hits.joined === false) - (t.ba.hits.joined === false);
+  twins.sort((x, y) => (y.mutual - x.mutual) || (jb(y) - jb(x)) || ((y.ab.score + y.ba.score) - (x.ab.score + x.ba.score)) || (y.t.score - x.t.score));
   for (const p of nearRows) {
     if (used.has(String(p.user_id))) continue;
     const t = taste(me, p);

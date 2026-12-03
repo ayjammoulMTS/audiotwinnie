@@ -40,7 +40,7 @@ function parse(text) {
     }
     return "";
   };
-  const out = { loc: "", age: null, sign: "", time: "" };
+  const out = { loc: "", age: null, sign: "", time: "", joined: "" };
 
   let loc = after(/located\s*(close\s*to|near)?|location|lives\s*(in|near)/);
   loc = loc.replace(/^(close\s*to|near)\s*:?\s*/i, "").replace(/[^\p{L}\p{N} ,.'()-]/gu, "").trim();
@@ -53,6 +53,11 @@ function parse(text) {
   const all = low.join(" ");
   const signTxt = (after(/star\s*sign|zodiac|\bsign\b/) || "").toLowerCase();
   out.sign = SIGNS.find((s) => signTxt.includes(s.toLowerCase())) || SIGNS.find((s) => new RegExp("\\b" + s.toLowerCase() + "\\b").test(all)) || "";
+
+  const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  const jt = (after(/\bjoined\b|member\s*since/) || "").toLowerCase();
+  const jm = jt.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*,?\s*((?:19|20)\d\d)\b/);
+  if (jm) { const y = Number(jm[2]); if (y >= 2006 && y <= 2030) out.joined = `${y}-${String(MONTHS.indexOf(jm[1]) + 1).padStart(2, "0")}`; }
 
   const timeTxt = after(/usually\s*listens|listens\s*(most)?|listening\s*time/);
   out.time = timeOf(timeTxt) || "";

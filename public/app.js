@@ -181,13 +181,16 @@ function renderSignIn() {
     } catch (e) { notice(e.message); btn.disabled = false; }
   } },
   h("div", { class: "panel", id: "signin" },
-    h("h2", null, "Find your twin"),
+    h("div", { id: "shotprev", class: "shotprev", hidden: true }),
+    h("h2", { id: "signinh" }, pendingTwin() ? "Save your twin card" : "Find your twin"),
     h("p", { class: "muted", style: "margin:0" }, "Sign in with your email. No password, no Spotify login. We'll send you a one-tap link."),
     h("label", { for: "email" }, "Email", h("input", { id: "email", type: "email", required: true, autocomplete: "email", placeholder: "you@example.com", maxlength: 254 })),
     h("div", { class: "row" }, h("button", { class: "btn", type: "submit" }, "Email me a sign-in link")),
     h("p", { class: "small muted", style: "margin:0" }, "By signing in you confirm you're 18+ and agree to the ", h("a", { href: "/privacy" }, "privacy policy and rules"), ".")));
   $("root").replaceChildren(f);
-  $("cta").onclick = (ev) => { ev.preventDefault(); $("signin").scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => $("email").focus(), 400); };
+  $("heroShot").onchange = heroShot;
+  $("typeit").onclick = (ev) => { ev.preventDefault(); $("signin").scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => $("email").focus(), 400); };
+  loadCount();
 }
 function renderAdult() {
   $("hero").hidden = true;
@@ -239,6 +242,15 @@ function render() {
 
 // ---------- card ----------
 function selectEl(id, opts, v) { return h("select", { id, required: true }, h("option", { value: "" }, "Choose"), opts.map((o) => h("option", { value: o, selected: o === v }, o))); }
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function joinedLabel(j) { if (!j) return ""; const [y, m] = j.split("-"); return "Joined " + MONTHS[Number(m) - 1] + " " + y; }
+function joinedFields(prefix, j, label) {
+  const [y, m] = (j || "").split("-"), years = []; for (let i = new Date().getFullYear(); i >= 2006; i--) years.push(String(i));
+  return h("div", { class: "joined" }, h("span", { class: "lbl", text: label }),
+    h("div", { class: "grid2" },
+      h("select", { id: prefix + "_jm", "aria-label": "Month" }, h("option", { value: "" }, "Month"), MONTHS.map((x, i) => h("option", { value: String(i + 1).padStart(2, "0"), selected: m === String(i + 1).padStart(2, "0") }, x))),
+      h("select", { id: prefix + "_jy", "aria-label": "Year" }, h("option", { value: "" }, "Year"), years.map((x) => h("option", { value: x, selected: x === y }, x)))));
+}
 function detailFields(prefix, d) {
   d = d || {};
   return h("div", { class: "grid4" },
@@ -256,10 +268,12 @@ function renderCard() {
         h("b", null, "Upload your audio twin screenshot"),
         h("span", { id: "shotmsg", class: "muted", text: "We'll fill in your twin's details for you. The image isn't saved." })),
       h("p", { class: "hint" }, "No screenshot? Type in what your Wrapped Audio Twin card says."),
-      detailFields("tw", p.twin)),
+      detailFields("tw", p.twin || pendingTwin()),
+      joinedFields("tw", (p.twin || pendingTwin() || {}).joined, "Joined Spotify (optional)")),
     h("fieldset", null, h("legend", null, "You"),
       h("p", { class: "hint" }, "Your own details, so your twin can recognise you. Use the city your twin's slide would show for you."),
       detailFields("me", p.self),
+      joinedFields("me", (p.self || {}).joined, "When you joined Spotify (optional)"),
       h("div", { class: "grid2" },
         h("label", { for: "handle" }, "Nickname (shown to others)", h("input", { id: "handle", required: true, maxlength: 32, placeholder: "e.g. latenight-leo", value: p.handle || "" })),
         h("label", { for: "genre" }, "Top genre", h("input", { id: "genre", maxlength: 40, placeholder: "e.g. Desi Pop", value: p.genre || "" })))),
@@ -289,19 +303,52 @@ async function prepShot(file) {
   x.putImageData(img, 0, 0);
   return new Promise((ok) => c.toBlob(ok, "image/png"));
 }
+async function ocrFile(f) {
+  const blob = await prepShot(f);
+  const r = await fetch("/api/ocr", { method: "POST", credentials: "same-origin", headers: { "content-type": "image/png", "x-audiotwinie": "1" }, body: blob });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || "Couldn't read that image.");
+  return d;
+}
+function pendingTwin() { try { return JSON.parse(localStorage.getItem("at_pending") || "null"); } catch { return null; } }
+async function heroShot(ev) {
+  const f = ev.target.files && ev.target.files[0]; if (!f) return;
+  const box = $("shotprev"); box.hidden = false;
+  box.replaceChildren(h("p", { class: "muted", style: "margin:0" }, "Reading your screenshot…"));
+  box.scrollIntoView({ behavior: "smooth", block: "center" });
+  try {
+    const d = await ocrFile(f), t = d.fields || {};
+    if (!d.found) throw new Error("Couldn't find the details in that image.");
+    try { localStorage.setItem("at_pending", JSON.stringify(t)); } catch {}
+    box.replaceChildren(
+      h("span", { class: "badge", text: "Your twin" }),
+      h("div", { class: "chips" }, [t.loc, t.age ? t.age + " y/o" : "", t.sign, t.time, joinedLabel(t.joined)].filter(Boolean).map((x) => h("span", { class: "chip hit", text: x }))),
+      h("p", { style: "margin:0" }, h("b", null, "Got it! "), "Enter your email to save it and see who matches. You can fix anything after."));
+    if ($("signinh")) $("signinh").textContent = "Save your twin card";
+    setTimeout(() => $("email") && $("email").focus(), 450);
+  } catch (e) {
+    box.replaceChildren(h("p", { style: "margin:0" }, e.message + " No problem: sign in below and type the details in."));
+  }
+  ev.target.value = "";
+}
+async function loadCount() {
+  try {
+    const d = await fetch("/api/public/count").then((r) => r.json());
+    const el = $("looking");
+    if (el && d.looking >= 10) { el.textContent = d.looking.toLocaleString() + " people are looking for their twin"; el.hidden = false; }
+  } catch {}
+}
 async function readShot(ev) {
   const f = ev.target.files && ev.target.files[0]; if (!f) return;
   const msg = $("shotmsg"); msg.textContent = "Reading your screenshot…"; msg.className = "muted";
   try {
-    const blob = await prepShot(f);
-    const r = await fetch("/api/ocr", { method: "POST", credentials: "same-origin", headers: { "content-type": "image/png", "x-audiotwinie": "1" }, body: blob });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || "Couldn't read that image.");
+    const d = await ocrFile(f);
     const t = d.fields || {};
     if (t.loc) $("tw_loc").value = t.loc;
     if (t.age) $("tw_age").value = t.age;
     if (t.sign) $("tw_sign").value = t.sign;
     if (t.time) $("tw_time").value = t.time;
+    if (t.joined) { const [jy, jm] = t.joined.split("-"); $("tw_jy").value = jy; $("tw_jm").value = jm; }
     msg.textContent = d.found >= 4 ? "Filled in all 4 details. Check they look right." : d.found ? `Filled in ${d.found} of 4. Add the rest below.` : "Couldn't find the details in that image. Type them in below.";
     msg.className = d.found ? "ok" : "muted";
   } catch (e) { msg.textContent = e.message + " Type them in below instead."; }
@@ -310,13 +357,13 @@ async function readShot(ev) {
 async function saveCard(ev) {
   ev.preventDefault();
   const btn = ev.target.querySelector("button[type=submit]"); btn.disabled = true;
-  const det = (pf) => ({ loc: val(pf + "_loc"), age: Number(val(pf + "_age")), sign: val(pf + "_sign"), time: val(pf + "_time") });
+  const det = (pf) => ({ loc: val(pf + "_loc"), age: Number(val(pf + "_age")), sign: val(pf + "_sign"), time: val(pf + "_time"), joined: val(pf + "_jy") && val(pf + "_jm") ? val(pf + "_jy") + "-" + val(pf + "_jm") : null });
   try {
     const d = await api("PUT", "/api/profile", {
       handle: val("handle"), self: det("me"), twin: det("tw"), genre: val("genre"), anthem: val("anthem"),
       artists: val("artists").split(",").map((s) => s.trim()).filter(Boolean), contact: val("contact"),
     });
-    const first = !S.profile; S.profile = d.profile; notice(""); toast("Card saved"); setTab("matches"); if (first) openShareCard(true);
+    const first = !S.profile; S.profile = d.profile; try { localStorage.removeItem("at_pending"); } catch {} notice(""); toast("Card saved"); setTab("matches"); if (first) openShareCard(true);
   } catch (e) { notice(e.message); btn.disabled = false; }
 }
 async function deleteAccount() {
@@ -345,7 +392,7 @@ async function loadMatches() {
 }
 function chipsFor(d, hits) {
   if (!d) return null;
-  return h("div", { class: "chips" }, ["loc", "age", "sign", "time"].map((k) => d[k] ? h("span", { class: "chip" + (hits && hits[k] ? " hit" : ""), text: k === "age" ? d[k] + " y/o" : d[k] }) : null));
+  return h("div", { class: "chips" }, ["loc", "age", "sign", "time", "joined"].map((k) => d[k] ? h("span", { class: "chip" + (hits && hits[k] ? " hit" : ""), text: k === "age" ? d[k] + " y/o" : k === "joined" ? joinedLabel(d[k]) : d[k] }) : null));
 }
 function threadWith(uid) { return S.threads.find((t) => t.other.id === uid); }
 function matchCard(it, isTwin) {

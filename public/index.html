@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="/styles.css?v=7">
+<link rel="stylesheet" href="/styles.css?v=8">
 </head>
 <body>
 <header class="top"><div class="wrap">
@@ -25,9 +25,13 @@
   <div class="wrap">
     <h1>Met your audio twin? <em>Say hi.</em></h1>
     <p>Wrapped showed you someone who listens just like you. Find them here, chat anonymously, swap songs, and share contacts only if you both want to.</p>
-    <p style="margin-top:20px"><a class="btn" href="#signin" id="cta">Find my twin</a></p>
+    <div class="herocta">
+      <label class="btn big" for="heroShot" id="cta">📸 Upload your audio twin screenshot<input id="heroShot" type="file" accept="image/*" hidden></label>
+      <a class="linkbtn" href="#signin" id="typeit">No screenshot? Type it in</a>
+      <p class="looking" id="looking" hidden></p>
+    </div>
     <div class="steps">
-      <div class="step"><span class="n">1</span><b>Add your twin card</b><span>Copy what Wrapped told you about your twin.</span></div>
+      <div class="step"><span class="n">1</span><b>Add your twin card</b><span>Upload your Wrapped screenshot, or type it in.</span></div>
       <div class="step"><span class="n">2</span><b>Get matched</b><span>Your twin, plus near twins who love the same artists.</span></div>
       <div class="step"><span class="n">3</span><b>Chat and swap songs</b><span>Stay anonymous until you both choose to reveal.</span></div>
     </div>
@@ -41,6 +45,6 @@
 </main>
 
 <dialog id="dlg"></dialog>
-<script src="/app.js?v=7" defer></script>
+<script src="/app.js?v=8" defer></script>
 </body>
 </html>

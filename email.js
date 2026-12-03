@@ -25,4 +25,22 @@ async function sendLoginEmail(to, link) {
   }
 }
 
-module.exports = { sendLoginEmail, emailConfigured };
+async function sendShareNudge(to, handle, link) {
+  const hi = handle ? `Hey ${handle},` : "Hey,";
+  const text = `${hi}\n\nYour twin card is live on Audiotwinie, but your audio twin can only find you if they see it.\n\nWe just added a one-tap share: it makes a story-sized image of your twin card ("Looking for my audio twin") that you can post to Instagram, TikTok, X or Reddit.\n\nShare your card: ${link}\n\nEvery person who joins is another chance at a match. Good luck finding them!\n\nAudiotwinie\n\nYou're getting this one-off email because you made a card on audiotwinnie.com.`;
+  const html = `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px;color:#111">
+  <p>${hi}</p>
+  <p>Your twin card is live on Audiotwinie, but <b>your audio twin can only find you if they see it.</b></p>
+  <p>We just added a one-tap share: it makes a story-sized image of your twin card that you can post to Instagram, TikTok, X or Reddit.</p>
+  <p><a href="${link}" style="display:inline-block;background:#C4F25B;color:#0E0E10;padding:12px 22px;border-radius:99px;text-decoration:none;font-weight:700">Share my card</a></p>
+  <p>Every person who joins is another chance at a match. Good luck finding them!</p>
+  <p style="color:#666;font-size:12px">You're getting this one-off email because you made a card on audiotwinnie.com.</p></div>`;
+  const r = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: FROM, to: [to], subject: "Help your audio twin find you", text, html }),
+  });
+  if (!r.ok) throw new Error(`Resend ${r.status}: ${await r.text().catch(() => "")}`);
+}
+
+module.exports = { sendLoginEmail, sendShareNudge, emailConfigured };

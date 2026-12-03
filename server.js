@@ -9,7 +9,7 @@ const cookie = require("cookie");
 const { WebSocketServer } = require("ws");
 const { q, migrate, pool } = require("./db");
 const { limit } = require("./ratelimit");
-const { sendLoginEmail, emailConfigured } = require("./email");
+const { sendLoginEmail, sendShareNudge, emailConfigured } = require("./email");
 const M = require("./matching");
 const A = require("./analytics");
 
@@ -54,7 +54,7 @@ app.use(
         "style-src": ["'self'", "https://fonts.googleapis.com"],
         "style-src-attr": ["'unsafe-inline'"],
         "font-src": ["'self'", "https://fonts.gstatic.com"],
-        "img-src": ["'self'", "data:"],
+        "img-src": ["'self'", "data:", "blob:"],
         "connect-src": ["'self'", wsOrigin],
         "frame-ancestors": ["'none'"],
         "form-action": ["'self'"],
@@ -164,7 +164,8 @@ app.post("/api/auth/logout", wrap(async (req, res) => {
 app.post("/api/track", (req, res) => {
   if (!limit(`track:${clientIp(req)}`, 30, 60_000)) return res.status(204).end();
   const b = req.body || {};
-  A.track("view", req, { userId: req.user ? req.user.id : null, path: String(b.path || "/"), source: A.sourceOf(String(b.ref || ""), b.s) });
+  if (b.kind === "share") { if (req.user) A.track("share", req, { userId: req.user.id, path: String(b.path || "") }); }
+  else A.track("view", req, { userId: req.user ? req.user.id : null, path: String(b.path || "/"), source: A.sourceOf(String(b.ref || ""), b.s) });
   res.status(204).end();
 });
 
@@ -493,6 +494,34 @@ function needAdmin(req) {
   if (!isAdmin(u)) throw new HttpError(404, "Not found");
   return u;
 }
+// One-off "share your card" email to card owners who haven't been emailed yet.
+const NUDGE_SQL = `FROM profiles p JOIN users u ON u.id = p.user_id WHERE p.share_nudged_at IS NULL AND NOT u.banned`;
+let nudgeRunning = false;
+app.get("/api/admin/share-nudge", wrap(async (req, res) => {
+  needAdmin(req);
+  const { rows } = await q(`SELECT count(*)::int AS n ${NUDGE_SQL}`);
+  res.json({ pending: rows[0].n, running: nudgeRunning, emailReady: emailConfigured() });
+}));
+app.post("/api/admin/share-nudge", wrap(async (req, res) => {
+  needAdmin(req);
+  if (!emailConfigured()) throw new HttpError(400, "Email isn't set up.");
+  if (nudgeRunning) throw new HttpError(409, "Already sending.");
+  const { rows } = await q(`SELECT p.user_id, u.email, p.handle ${NUDGE_SQL} ORDER BY p.user_id`);
+  nudgeRunning = true;
+  res.json({ queued: rows.length });
+  const link = `${APP_URL}/?share=1&s=email-share`;
+  let sent = 0, failed = 0;
+  for (const r of rows) {
+    try {
+      const claim = await q(`UPDATE profiles SET share_nudged_at = now() WHERE user_id = $1 AND share_nudged_at IS NULL RETURNING 1`, [r.user_id]);
+      if (!claim.rowCount) continue;
+      await sendShareNudge(r.email, r.handle, link); sent++;
+    } catch (e) { failed++; console.error("share nudge", e.message); await q(`UPDATE profiles SET share_nudged_at = NULL WHERE user_id = $1`, [r.user_id]).catch(() => {}); }
+    await new Promise((ok) => setTimeout(ok, 600));
+  }
+  nudgeRunning = false;
+  console.log(`share nudge done: ${sent} sent, ${failed} failed`);
+}));
 app.get("/api/admin/reports", wrap(async (req, res) => {
   needAdmin(req);
   const { rows } = await q(

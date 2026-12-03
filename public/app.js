@@ -42,6 +42,84 @@ async function share() {
   try { if (navigator.share) await navigator.share(data); else { await navigator.clipboard.writeText(location.origin); toast("Link copied"); } } catch {}
 }
 
+const SHARE_URL = (ch) => location.origin + "/?s=card-" + (ch || "link");
+function shareCaption(ch, noUrl) {
+  const t = (S.profile && S.profile.twin) || {};
+  const bits = [t.age ? t.age + " y/o" : "", t.sign || "", t.loc ? "in " + t.loc : ""].filter(Boolean).join(" ");
+  const when = t.time ? ", listens most in the " + t.time.toLowerCase().replace("late night", "late night hours") : "";
+  return (bits ? "Wrapped says my audio twin is a " + bits + when + ". Is it you? " : "Looking for my Wrapped audio twin. Is it you? ") + (noUrl ? "" : "Find yours: " + SHARE_URL(ch));
+}
+function wrapLines(ctx, text, maxW) {
+  const out = []; let line = "";
+  for (const w of String(text).split(/\s+/)) { const t = line ? line + " " + w : w; if (ctx.measureText(t).width > maxW && line) { out.push(line); line = w; } else line = t; }
+  if (line) out.push(line); return out;
+}
+function rr(ctx, x, y, w, hh, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, hh, r) : ctx.rect(x, y, w, hh); }
+async function makeStory() {
+  const p = S.profile || {}, t = p.twin || {};
+  try { await Promise.all([document.fonts.load("800 80px Figtree"), document.fonts.load("600 40px Figtree")]); } catch {}
+  const W = 1080, H = 1920, c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d"), F = (w, s) => w + " " + s + "px Figtree, system-ui, sans-serif";
+  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#1b2410"); g.addColorStop(.45, "#0E0E10"); g.addColorStop(1, "#0E0E10");
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  // logo
+  x.globalAlpha = 1; x.fillStyle = "#C4F25B"; x.beginPath(); x.arc(110, 150, 34, 0, 7); x.fill();
+  x.globalAlpha = .85; x.fillStyle = "#FFB86B"; x.beginPath(); x.arc(150, 150, 34, 0, 7); x.fill(); x.globalAlpha = 1;
+  x.fillStyle = "#fff"; x.font = F(800, 52); x.textBaseline = "middle"; x.fillText("audiotwinie", 206, 152);
+  // headline
+  x.textBaseline = "alphabetic"; x.font = F(800, 112); let y = 380;
+  for (const l of ["Looking for", "my audio twin"]) { x.fillStyle = l === "my audio twin" ? "#C4F25B" : "#fff"; x.fillText(l, 80, y); y += 124; }
+  // twin card
+  y += 40; const cardY = y, cardH = 520;
+  rr(x, 80, cardY, W - 160, cardH, 44); x.fillStyle = "#1A1A1E"; x.fill(); x.lineWidth = 4; x.strokeStyle = "#FFB86B"; x.stroke();
+  x.fillStyle = "#FFB86B"; x.font = F(700, 38); x.fillText("WRAPPED SAYS MY TWIN IS", 140, cardY + 100);
+  const rows = [["City", t.loc], ["Age", t.age ? t.age + " years old" : ""], ["Star sign", t.sign], ["Listens most", t.time]].filter((r) => r[1]);
+  let ry = cardY + 180;
+  for (const [k, v] of rows) { x.fillStyle = "#9a9aa2"; x.font = F(600, 36); x.fillText(k, 140, ry); x.fillStyle = "#fff"; x.font = F(700, 52); x.textAlign = "right"; x.fillText(String(v).slice(0, 26), W - 140, ry); x.textAlign = "left"; ry += 100; }
+  // me
+  y = cardY + cardH + 90;
+  x.fillStyle = "#9a9aa2"; x.font = F(600, 40); x.fillText("Me: " + (p.handle || ""), 80, y); y += 70;
+  const arts = (p.artists || []).slice(0, 5).join(" · ");
+  if (arts) { x.fillStyle = "#fff"; x.font = F(700, 48); for (const l of wrapLines(x, arts, W - 160).slice(0, 2)) { x.fillText(l, 80, y); y += 64; } }
+  // CTA
+  const ctaY = H - 260; rr(x, 80, ctaY, W - 160, 170, 85); x.fillStyle = "#C4F25B"; x.fill();
+  x.fillStyle = "#0E0E10"; x.textAlign = "center"; x.font = F(800, 60); x.fillText("audiotwinnie.com", W / 2, ctaY + 106);
+  x.fillStyle = "#fff"; x.font = F(700, 44); x.fillText("Is it you? Say hi anonymously 👋", W / 2, ctaY - 50); x.textAlign = "left";
+  return new Promise((res) => c.toBlob((b) => res(b), "image/png"));
+}
+function trackShare(how) { fetch("/api/track", { method: "POST", keepalive: true, credentials: "same-origin", headers: { "content-type": "application/json", "x-audiotwinie": "1" }, body: JSON.stringify({ kind: "share", path: how }) }).catch(() => {}); }
+async function openShareCard(first) {
+  if (!S.profile) return;
+  const d = $("dlg"), img = h("img", { class: "storyprev", alt: "Your shareable twin card" });
+  let blob = null, file = null;
+  const shareBtn = h("button", { class: "btn", type: "button", disabled: true }, "Post to Instagram or TikTok");
+  const saveBtn = h("button", { class: "btn ghost", type: "button", disabled: true }, "Save image");
+  const copyBtn = h("button", { class: "btn ghost", type: "button" }, "Copy caption");
+  const openWin = (u, how) => { window.open(u, "_blank", "noopener"); trackShare(how); };
+  const xBtn = h("button", { class: "btn ghost", type: "button", onclick: () => openWin("https://x.com/intent/post?text=" + encodeURIComponent(shareCaption("x", true)) + "&url=" + encodeURIComponent(SHARE_URL("x")), "x") }, "Post on X");
+  const rBtn = h("button", { class: "btn ghost", type: "button", onclick: () => openWin("https://www.reddit.com/submit?url=" + encodeURIComponent(SHARE_URL("reddit")) + "&title=" + encodeURIComponent(shareCaption("reddit", true).trim()), "reddit") }, "Post on Reddit");
+  d.replaceChildren(h("form", { method: "dialog", class: "sharebox" },
+    h("h2", { style: "margin:0" }, first ? "Your card is live. Now post it." : "Share your twin card"),
+    h("p", { class: "muted", style: "margin:0" }, "Your twin only finds you if they see this. Post it to your story or TikTok and tag a few friends who got their Wrapped."),
+    img,
+    h("div", { class: "sharebtns" }, shareBtn, xBtn, rBtn, saveBtn, copyBtn),
+    h("p", { class: "muted", style: "margin:0;font-size:12.5px;text-align:center" }, "On Instagram or TikTok, add the image to your story and put a link sticker for audiotwinnie.com."),
+    h("button", { class: "linkbtn", value: "close", style: "justify-self:center" }, first ? "Maybe later" : "Close")));
+  copyBtn.onclick = async () => { try { await navigator.clipboard.writeText(shareCaption("ig")); toast("Caption copied"); trackShare("copy"); } catch { toast(shareCaption("ig")); } };
+  saveBtn.onclick = () => { if (!blob) return; const a = h("a", { href: URL.createObjectURL(blob), download: "my-audio-twin.png" }); document.body.append(a); a.click(); a.remove(); trackShare("save"); toast("Image saved. Add it to your story!"); };
+  shareBtn.onclick = async () => {
+    try {
+      if (file && navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.clipboard.writeText(shareCaption("ig")); } catch {} await navigator.share({ files: [file], text: shareCaption("ig") }); trackShare("image"); }
+      else if (navigator.share) { await navigator.share({ title: "Audiotwinie", text: shareCaption("ig", true), url: SHARE_URL("ig") }); trackShare("link"); }
+      else { saveBtn.onclick(); try { await navigator.clipboard.writeText(shareCaption("ig")); toast("Image saved and caption copied"); } catch {} }
+    } catch {}
+  };
+  d.onclose = () => { if (img.src) URL.revokeObjectURL(img.src); };
+  d.showModal();
+  blob = await makeStory();
+  if (blob) { file = new File([blob], "my-audio-twin.png", { type: "image/png" }); img.src = URL.createObjectURL(blob); shareBtn.disabled = saveBtn.disabled = false; }
+}
+
 // ---------- boot ----------
 function trackView() {
   const params = new URLSearchParams(location.search);
@@ -54,6 +132,7 @@ async function boot() {
   const params = new URLSearchParams(location.search);
   if (!params.get("login")) trackView();
   const login = params.get("login");
+  if (params.get("share")) { try { localStorage.setItem("at_share", "1"); } catch {} history.replaceState(null, "", "/"); }
   if (login) {
     history.replaceState(null, "", "/");
     try { await api("POST", "/api/auth/verify", { token: login }); toast("You're signed in"); }
@@ -75,6 +154,8 @@ async function loadMe() {
   S.tab = S.profile ? "matches" : "card";
   if (S.profile) loadMatches();
   render();
+  let wantShare = false; try { wantShare = localStorage.getItem("at_share") === "1"; } catch {}
+  if (wantShare && S.profile) { try { localStorage.removeItem("at_share"); } catch {} openShareCard(false); }
 }
 
 function renderAcct() {
@@ -200,7 +281,7 @@ async function saveCard(ev) {
       handle: val("handle"), self: det("me"), twin: det("tw"), genre: val("genre"), anthem: val("anthem"),
       artists: val("artists").split(",").map((s) => s.trim()).filter(Boolean), contact: val("contact"),
     });
-    S.profile = d.profile; notice(""); toast("Card saved"); setTab("matches");
+    const first = !S.profile; S.profile = d.profile; notice(""); toast("Card saved"); setTab("matches"); if (first) openShareCard(true);
   } catch (e) { notice(e.message); btn.disabled = false; }
 }
 async function deleteAccount() {
@@ -251,6 +332,7 @@ function renderMatches() {
   if (!S.matches) return h("p", { class: "muted" }, "Looking for your twin…");
   const m = S.matches;
   return h("div", null,
+    h("div", { class: "sharebar" }, h("div", null, h("b", null, "Help your twin find you"), h("span", { class: "muted", text: "Post your twin card to your story. More people joining means better odds." })), h("button", { class: "btn small", onclick: () => openShareCard(false) }, "Share my card")),
     h("div", { class: "sec-h" }, h("h2", null, "Twin matches"), h("span", { class: "muted", text: "People whose details fit your twin's card, or whose twin card fits you." })),
     m.twins.length ? h("div", { class: "cards" }, m.twins.map((it) => matchCard(it, true)))
       : h("div", { class: "empty" }, h("p", { style: "margin-top:0" }, "No twin yet. Every new card is checked against yours, so check back. The more people join, the better your odds."), h("button", { class: "btn ghost small", onclick: share }, "Share Audiotwinie")),
@@ -447,8 +529,8 @@ document.addEventListener("visibilitychange", () => {
 let adminTimer = null;
 async function loadAdmin() {
   try {
-    const [reports, stats, users] = await Promise.all([api("GET", "/api/admin/reports"), api("GET", "/api/admin/analytics?days=" + (S.statDays || 7)), api("GET", "/api/admin/users")]);
-    S.reports = reports; S.stats = stats; S.users = users.users; if (S.tab === "admin") render();
+    const [reports, stats, users, nudge] = await Promise.all([api("GET", "/api/admin/reports"), api("GET", "/api/admin/analytics?days=" + (S.statDays || 7)), api("GET", "/api/admin/users"), api("GET", "/api/admin/share-nudge").catch(() => null)]);
+    S.reports = reports; S.stats = stats; S.users = users.users; S.nudge = nudge; if (S.tab === "admin") render();
   } catch (e) { notice(e.message); }
   clearTimeout(adminTimer);
   adminTimer = setTimeout(() => { if (S.tab === "admin" && !document.hidden) loadAdmin(); }, 30000);
@@ -520,11 +602,28 @@ function usersView() {
       rows.slice(0, 500).map((r) => h("tr", null, cols.map(([k]) => h("td", { text: r[k] })))))) : h("p", { class: "muted small", text: "No users match." }));
 }
 
+function nudgeView() {
+  const n = S.nudge; if (!n) return null;
+  const send = () => {
+    const d = $("dlg");
+    d.replaceChildren(h("form", { method: "dialog" },
+      h("h2", null, `Email ${n.pending} card owners?`),
+      h("p", null, "Subject: “Help your audio twin find you”. It asks them to share their twin card and links to the new share button. Each person gets it once."),
+      h("div", { class: "row" }, h("button", { class: "btn", value: "yes" }, `Send to ${n.pending}`), h("button", { class: "btn ghost", value: "no" }, "Cancel"))));
+    d.onclose = async () => { if (d.returnValue !== "yes") return; try { const r = await api("POST", "/api/admin/share-nudge", { confirm: true }); toast(`Sending to ${r.queued} people`); setTimeout(loadAdmin, 4000); } catch (e) { notice(e.message); } };
+    d.showModal();
+  };
+  return h("div", { class: "sharebar", style: "margin-bottom:20px" },
+    h("div", null, h("b", null, "Share-your-card email"),
+      h("span", { class: "muted", text: n.running ? "Sending now…" : n.pending ? `${n.pending} card owners haven't had it yet.` : "Everyone with a card has had it." })),
+    n.pending && !n.running && n.emailReady ? h("button", { class: "btn small", onclick: send }, `Email ${n.pending} people`) : null);
+}
 function renderAdmin() {
   if (!S.reports) return h("p", { class: "muted" }, "Loading…");
   const st = S.reports.stats;
   const act = (id, action) => api("POST", `/api/admin/reports/${id}`, { action }).then(loadAdmin).catch((e) => notice(e.message));
   return h("div", null,
+    nudgeView(),
     statsView(),
     S.reports.reports.length ? h("table", null,
       h("tr", null, ["When", "Reported", "Reason", "Details", ""].map((x) => h("th", { text: x }))),

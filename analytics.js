@@ -54,6 +54,7 @@ const FUNNEL = [
   ["login", "Sign-ins"],
   ["adult", "Passed 18+ check"],
   ["card", "Cards saved (first time)"],
+  ["share", "Card shares"],
   ["thread", "Chats started"],
   ["message", "Messages sent"],
   ["song", "Songs swapped"],

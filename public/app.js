@@ -190,7 +190,7 @@ function renderSignIn() {
   $("root").replaceChildren(f);
   $("heroShot").onchange = heroShot;
   $("typeit").onclick = (ev) => { ev.preventDefault(); $("signin").scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => $("email").focus(), 400); };
-  loadCount();
+
 }
 function renderAdult() {
   $("hero").hidden = true;

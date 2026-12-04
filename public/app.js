@@ -191,7 +191,7 @@ async function loadMe() {
   let start = null; try { start = localStorage.getItem("at_start"); } catch {}
   if (start === "film" || start === "book" || start === "music") { S.start = start; if (S.profile) { if (start !== "music") S.mkind = start; S.start = null; try { localStorage.removeItem("at_start"); } catch {} } }
   S.tab = S.profile ? "matches" : "card";
-  const rt = S.profile && !start ? readRoute() : null;
+  const rt = start && !S.profile ? null : readRoute();
   if (rt) { S.tab = rt.tab; if (rt.kind) S.mkind = rt.kind; }
   if (S.profile) loadMatches();
   if (S.profile && !S.profile.music && S.mkind === "music") {
@@ -321,7 +321,7 @@ function saveRoute() {
   lastTabRoute = tab;
 }
 addEventListener("popstate", () => {
-  if (!S.user || !S.profile) return;
+  if (!S.user || !S.user.adult) return;
   const rt = readRoute(); if (!rt) return;
   lastTabRoute = TAB_PATH[rt.tab];
   S.tab = rt.tab; if (rt.kind) S.mkind = rt.kind;

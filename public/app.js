@@ -1124,8 +1124,9 @@ boot();
   const syncBody = () => document.body.classList.toggle("paper", !hero.hidden);
   syncBody(); new MutationObserver(syncBody).observe(hero, { attributes: true, attributeFilter: ["hidden"] });
 
-  const T = [["Lisbon", "Seoul", "both cried at Aftersun"], ["Lagos", "Toronto", "both had SZA on repeat"], ["São Paulo", "Berlin", "both stayed up for Intermezzo"],
-    ["Mumbai", "Mexico City", "both played Bad Bunny all year"], ["Tokyo", "Paris", "both loved Perfect Days"], ["Beirut", "Sydney", "both read James"]];
+  const T = [["lisbon", "seoul", "both sobbed at aftersun"], ["lagos", "toronto", "have sza at #1, no skips"], ["são paulo", "berlin", "stayed up til 4am for intermezzo"],
+    ["mumbai", "cdmx", "ran bad bunny into the ground"], ["tokyo", "paris", "both think perfect days is a 10/10"], ["beirut", "sydney", "read james in one sitting"],
+    ["manila", "nyc", "share a whole letterboxd top 4"], ["nairobi", "london", "had the same song on 400+ plays"]];
   const tk = document.getElementById("ticker");
   if (tk) { const row = () => T.map(([a, b, w]) => h("span", null, h("em", { text: a }), " and ", h("em", { text: b }), " " + w)); tk.replaceChildren(...row(), ...row()); }
 
@@ -1133,19 +1134,31 @@ boot();
   const CITY = { Lisbon: [-9.1, 38.7], Seoul: [127, 37.6], Lagos: [3.4, 6.5], Toronto: [-79.4, 43.7], "São Paulo": [-46.6, -23.6], Berlin: [13.4, 52.5],
     Mumbai: [72.9, 19.1], "Mexico City": [-99.1, 19.4], Tokyo: [139.7, 35.7], Paris: [2.35, 48.9], Sydney: [151.2, -33.9], Beirut: [35.5, 33.9],
     Nairobi: [36.8, -1.3], Manila: [121, 14.6], Cairo: [31.2, 30], "New York": [-74, 40.7], London: [-0.1, 51.5], Jakarta: [106.8, -6.2], Bogotá: [-74.1, 4.7], Istanbul: [29, 41] };
-  const MSG = [["Lisbon", "Seoul", "hi twin, Lisbon here", "you both loved Aftersun", "#FF8FC7"],
-    ["Lagos", "Toronto", "omg SZA is your #1 too?", "music twin", "#FFC22E"],
-    ["São Paulo", "Berlin", "what should I read next?", "book twin", "#1FA971"],
-    ["Mexico City", "Mumbai", "swap a song?", "music twin", "#2F4BFF"],
-    ["Tokyo", "Paris", "Perfect Days fixed me", "film twin", "#FF4F2E"],
-    ["Beirut", "Sydney", "ok James was SO good", "book twin", "#FF8FC7"],
-    ["New York", "London", "sending you my top 5", "music twin", "#FFC22E"],
-    ["Nairobi", "Istanbul", "same favourite film??", "film twin", "#2F4BFF"],
-    ["Bogotá", "Cairo", "you'd love this album", "music twin", "#1FA971"],
-    ["Manila", "Jakarta", "hi! we had the same year", "film twin", "#FF4F2E"]];
+  Object.assign(CITY, { Seattle: [-122.3, 47.6], Dublin: [-6.3, 53.3], Stockholm: [18.1, 59.3], Accra: [-0.2, 5.6], Johannesburg: [28, -26.2], Lima: [-77, -12], "Buenos Aires": [-58.4, -34.6],
+    Dubai: [55.3, 25.2], Delhi: [77.2, 28.6], Bangkok: [100.5, 13.8], Singapore: [103.8, 1.35], Melbourne: [145, -37.8], Auckland: [174.8, -36.8], "Los Angeles": [-118.2, 34], Chicago: [-87.6, 41.9], Madrid: [-3.7, 40.4], Warsaw: [21, 52.2], Casablanca: [-7.6, 33.6] });
+  const MSG = [["Lisbon", "Seoul", "wait aftersun is ur #1 too??", "film twin", "#FF8FC7"],
+    ["Lagos", "Toronto", "sza at #1 no skips 😭", "music twin", "#FFC22E"],
+    ["São Paulo", "Berlin", "ok what are we reading next", "book twin", "#1FA971"],
+    ["Mexico City", "Mumbai", "swap songs? i have a banger", "music twin", "#2F4BFF"],
+    ["Tokyo", "Paris", "perfect days literally fixed me", "film twin", "#FF4F2E"],
+    ["Beirut", "Sydney", "james was SO good omg", "book twin", "#FF8FC7"],
+    ["New York", "London", "ur top 5 is my top 5 ??", "music twin", "#FFC22E"],
+    ["Nairobi", "Istanbul", "same fav film is crazy", "film twin", "#2F4BFF"],
+    ["Bogotá", "Cairo", "u would love this album fr", "music twin", "#1FA971"],
+    ["Manila", "Jakarta", "hiii we had the same year", "film twin", "#FF4F2E"],
+    ["Seattle", "Stockholm", "who else listens at 3am 👀", "music twin", "#2F4BFF"],
+    ["Dublin", "Buenos Aires", "ok ur letterboxd is elite", "film twin", "#FFC22E"],
+    ["Accra", "Madrid", "this is so random but hi", "music twin", "#FF8FC7"],
+    ["Delhi", "Chicago", "fourth wing hater too?? bestie", "book twin", "#1FA971"],
+    ["Bangkok", "Los Angeles", "u get it. u actually get it", "music twin", "#FF4F2E"],
+    ["Johannesburg", "Warsaw", "swap insta? no pressure", "film twin", "#2F4BFF"],
+    ["Singapore", "Lima", "pls send ur top 4", "film twin", "#FFC22E"],
+    ["Melbourne", "Dubai", "we're the same person lol", "book twin", "#FF8FC7"],
+    ["Casablanca", "Auckland", "this song is ur fault btw", "music twin", "#1FA971"],
+    ["Los Angeles", "Seoul", "frank ocean or nothing", "music twin", "#FF4F2E"]];
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const ctx = cv.getContext("2d"), box = document.getElementById("bubbles");
-  let W = 0, R = 0, rot = 20, tilt = -18 * rad;
+  let W = 0, R = 0, rot = 20, tilt = 16 * rad;
   function size() { const r = cv.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1); W = r.width; cv.width = W * dpr; cv.height = W * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); R = W * 0.44; }
   function proj(lon, lat) {
     const l = (lon + rot) * rad, p = lat * rad, cl = Math.cos(p);
@@ -1164,8 +1177,9 @@ boot();
   function spawn(now) {
     for (let tries = 0; tries < MSG.length; tries++) {
       const m = MSG[mi++ % MSG.length], A = CITY[m[0]], B = CITY[m[1]];
-      if (proj(...A)[2] < 0.35 || live.some((x) => x.m[0] === m[0])) continue;
-      const el = h("div", { class: "pp-bub", style: "--c:" + m[4] }, h("small", { text: m[0] + " → " + m[1] + " · " + m[3] }), m[2]);
+      const [px, py, pz] = proj(...A);
+      if (pz < 0.45 || py < W * 0.22 || px > W * 0.62 || live.some((x) => { const [qx, qy] = proj(...x.A); return x.m[0] === m[0] || (Math.abs(qx - px) < W * 0.34 && Math.abs(qy - py) < W * 0.13); })) continue;
+      const el = h("div", { class: "pp-bub", style: "--c:" + m[4] + ";--r:" + (Math.random() * 6 - 3).toFixed(1) + "deg" }, h("small", { text: m[0].toLowerCase() + " → " + m[1].toLowerCase() + " · " + m[3] }), m[2]);
       if (/^#(2F4BFF|1FA971|FF4F2E)$/.test(m[4])) el.classList.add("dark");
       box.append(el); requestAnimationFrame(() => el.classList.add("on"));
       live.push({ m, A, B, el, pts: arcPts(A, B), born: now }); lastSpawn = now; return;
@@ -1179,9 +1193,9 @@ boot();
     for (let i = 0; i < D.length; i += 2) { const [x, y, z] = proj(D[i], D[i + 1]); if (z <= 0) continue;
       ctx.globalAlpha = 0.25 + 0.7 * z; ctx.fillStyle = "#1E1410"; ctx.beginPath(); ctx.arc(x, y, 1.1 + 0.9 * z, 0, 7); ctx.fill(); }
     ctx.globalAlpha = 1;
-    if (now - lastSpawn > 2300 && live.length < 3) spawn(now);
+    if (now - lastSpawn > 850 && live.length < 5) spawn(now);
     for (let k = live.length - 1; k >= 0; k--) {
-      const L = live[k], age = now - L.born, prog = Math.min(1, age / 1400), fade = age > 5200 ? Math.max(0, 1 - (age - 5200) / 600) : 1;
+      const L = live[k], age = now - L.born, prog = Math.min(1, age / 900), fade = age > 3600 ? Math.max(0, 1 - (age - 3600) / 500) : 1;
       const n = Math.round(prog * (L.pts.length - 1));
       ctx.strokeStyle = L.m[4]; ctx.lineWidth = 2.2; ctx.globalAlpha = fade; ctx.beginPath(); let pen = false;
       for (let i = 0; i <= n; i++) { const [lo, la, lift] = L.pts[i], [x, y, z] = proj(lo, la); const X = W / 2 + (x - W / 2) * lift, Y = W / 2 + (y - W / 2) * lift;
@@ -1195,7 +1209,7 @@ boot();
       if (fade < 1 || az < 0.1) L.el.classList.remove("on");
       if (fade === 0 || az < 0) { L.el.remove(); live.splice(k, 1); }
     }
-    if (!still) rot += 0.09;
+    if (!still) rot += 0.22;
     requestAnimationFrame(frame);
   }
   addEventListener("resize", () => { W = 0; });

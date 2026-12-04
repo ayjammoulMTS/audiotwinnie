@@ -530,3 +530,8 @@ body.paper .shotprev{color:#1E1410}
 .hero.paper{overflow-x:clip}
 .pp-bub.flip{transform:translate(calc(-100% + 14px),calc(-100% - 14px)) scale(.8);transform-origin:calc(100% - 14px) 100%;border-radius:16px 16px 4px 16px}
 .pp-bub.flip.on{transform:translate(calc(-100% + 14px),calc(-100% - 14px)) scale(1)}
+/* v10: livelier bubbles */
+.pp-bub{letter-spacing:-.01em;font-size:15px}
+.pp-bub.on{transform:translate(-14px,calc(-100% - 14px)) rotate(var(--r,0deg)) scale(1)}
+.pp-bub.flip.on{transform:translate(calc(-100% + 14px),calc(-100% - 14px)) rotate(var(--r,0deg)) scale(1)}
+@media (max-width:700px){.pp-bub{font-size:13px}}

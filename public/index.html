@@ -12,8 +12,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='11' cy='16' r='9' fill='%23C4F25B'/%3E%3Ccircle cx='21' cy='16' r='9' fill='%23FFB86B' fill-opacity='.85'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="/styles.css?v=18">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=Instrument+Serif:ital@0;1&display=swap">
+<link rel="stylesheet" href="/styles.css?v=19">
 </head>
 <body>
 <header class="top"><div class="wrap">
@@ -21,23 +21,17 @@
   <div class="acct" id="acct"></div>
 </div></header>
 
-<section class="hero" id="hero">
-  <div class="wrap hero-in">
-    <p class="eyebrow">Made for Wrapped season</p>
-    <h1>Find your twin in <em>music, film and books.</em></h1>
-    <p class="lede">Meet someone who loved the same songs, films or books as you this year. Chat anonymously, and swap contacts only if you both say yes.</p>
-    <p class="pickh">What do you want to match on?</p>
-    <div class="picks">
-      <button type="button" class="pick" data-start="music"><span class="pi pi-music"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></span><span class="pt"><b>Music</b><span>Your Spotify Wrapped audio twin</span></span><span class="pa" aria-hidden="true">→</span></button>
-      <button type="button" class="pick" data-start="film"><span class="pi pi-film"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></svg></span><span class="pt"><b>Films</b><span>From Letterboxd, or type them in</span></span><span class="pa" aria-hidden="true">→</span></button>
-      <button type="button" class="pick" data-start="book"><span class="pi pi-book"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v15H6.5A2.5 2.5 0 0 0 4 20.5 2.5 2.5 0 0 0 6.5 23H20"/></svg></span><span class="pt"><b>Books</b><span>From Goodreads, or type them in</span></span><span class="pa" aria-hidden="true">→</span></button>
-    </div>
-    <p class="fine">Free. No Spotify login. 18+.</p>
-    <ol class="how">
-      <li><b>Bring your year</b><span>A screenshot of your Wrapped twin, your Letterboxd films or your Goodreads books. Or just type them in.</span></li>
-      <li><b>Get matched</b><span>Your closest twin, plus a small group of people with your taste.</span></li>
-      <li><b>Say hi</b><span>Chat and swap recommendations anonymously. Reveal contacts only when you both agree.</span></li>
+<section class="hero ed" id="hero">
+  <div class="wrap ed-in">
+    <h1 class="ed-h">Somebody out there had<br> <i>your</i> year.</h1>
+    <p class="ed-sub">Same songs on repeat. Same films that wrecked you. Same books you couldn&rsquo;t put down. Find them, talk without names, and share contacts only if you both want to.</p>
+    <p class="ed-label">Find your twin in</p>
+    <ol class="ed-list">
+      <li><button type="button" class="row-pick" data-start="music"><span class="rp-n">01</span><span class="rp-w">Music</span><span class="rp-s">Your Spotify Wrapped audio twin</span><span class="rp-go">Find yours<span aria-hidden="true"> →</span></span></button></li>
+      <li><button type="button" class="row-pick" data-start="film"><span class="rp-n">02</span><span class="rp-w">Films</span><span class="rp-s">Your Letterboxd year</span><span class="rp-go">Find yours<span aria-hidden="true"> →</span></span></button></li>
+      <li><button type="button" class="row-pick" data-start="book"><span class="rp-n">03</span><span class="rp-w">Books</span><span class="rp-s">Your Goodreads year</span><span class="rp-go">Find yours<span aria-hidden="true"> →</span></span></button></li>
     </ol>
+    <p class="ed-fine">Free, anonymous, 18+. You never connect your accounts. A screenshot or a typed list is enough.</p>
   </div>
 </section>
 

@@ -31,7 +31,7 @@ async function api(method, url, body) {
   if (!r.ok) { const e = new Error(data.error || "Something went wrong. Try again."); e.status = r.status; throw e; }
   return data;
 }
-const AV_COLORS = ["#C4F25B", "#FFB86B", "#8FD3FF", "#F7A1D0", "#B9A6FF", "#7FE0C2", "#FFE27A"];
+const AV_COLORS = ["#FF8FC7", "#FFC22E", "#8FB8FF", "#7FDDB0", "#FFA07A", "#C9B6FF", "#FFE27A"];
 function avatar(name, small) {
   const n = String(name || "?");
   let x = 0; for (const c of n) x = (x * 31 + c.codePointAt(0)) >>> 0;
@@ -57,34 +57,38 @@ function wrapLines(ctx, text, maxW) {
 function rr(ctx, x, y, w, hh, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, hh, r) : ctx.rect(x, y, w, hh); }
 async function makeStory() {
   const p = S.profile || {}, t = p.twin || {};
-  try { await Promise.all([document.fonts.load("800 80px Figtree"), document.fonts.load("600 40px Figtree")]); } catch {}
+  try { await Promise.all([document.fonts.load("800 80px Figtree"), document.fonts.load("600 40px Figtree"), document.fonts.load("400 150px 'Instrument Serif'"), document.fonts.load("italic 400 150px 'Instrument Serif'")]); } catch {}
   const W = 1080, H = 1920, c = document.createElement("canvas"); c.width = W; c.height = H;
-  const x = c.getContext("2d"), F = (w, s) => w + " " + s + "px Figtree, system-ui, sans-serif";
-  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#1b2410"); g.addColorStop(.45, "#0E0E10"); g.addColorStop(1, "#0E0E10");
-  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  const x = c.getContext("2d"), F = (w, s) => w + " " + s + "px Figtree, system-ui, sans-serif", SERIF = (s, it) => (it ? "italic " : "") + "400 " + s + "px 'Instrument Serif', Georgia, serif";
+  const INK = "#1E1410", RED = "#FF4F2E", BLUE = "#2F4BFF", YEL = "#FFC22E";
+  x.fillStyle = "#FFF1E2"; x.fillRect(0, 0, W, H);
   // logo
-  x.globalAlpha = 1; x.fillStyle = "#C4F25B"; x.beginPath(); x.arc(110, 150, 34, 0, 7); x.fill();
-  x.globalAlpha = .85; x.fillStyle = "#FFB86B"; x.beginPath(); x.arc(150, 150, 34, 0, 7); x.fill(); x.globalAlpha = 1;
-  x.fillStyle = "#fff"; x.font = F(800, 52); x.textBaseline = "middle"; x.fillText("audiotwinie", 206, 152);
+  x.fillStyle = RED; x.beginPath(); x.arc(110, 150, 34, 0, 7); x.fill();
+  x.fillStyle = BLUE; x.beginPath(); x.arc(150, 150, 34, 0, 7); x.fill();
+  x.fillStyle = INK; x.font = F(800, 52); x.textBaseline = "middle"; x.fillText("audiotwinie", 206, 152);
   // headline
-  x.textBaseline = "alphabetic"; x.font = F(800, 112); let y = 380;
-  for (const l of ["Looking for", "my audio twin"]) { x.fillStyle = l === "my audio twin" ? "#C4F25B" : "#fff"; x.fillText(l, 80, y); y += 124; }
+  x.textBaseline = "alphabetic"; let y = 400;
+  x.font = SERIF(150); x.fillText("looking for", 80, y); y += 150;
+  x.font = SERIF(150, true); x.fillStyle = RED; x.fillText("my", 80, y); const mw = x.measureText("my ").width;
+  x.font = SERIF(150); x.fillStyle = INK; x.fillText("audio twin", 80 + mw, y);
   // twin card
-  y += 40; const cardY = y, cardH = 520;
-  rr(x, 80, cardY, W - 160, cardH, 44); x.fillStyle = "#1A1A1E"; x.fill(); x.lineWidth = 4; x.strokeStyle = "#FFB86B"; x.stroke();
-  x.fillStyle = "#FFB86B"; x.font = F(700, 38); x.fillText("WRAPPED SAYS MY TWIN IS", 140, cardY + 100);
-  const rows = [["City", t.loc], ["Age", t.age ? t.age + " years old" : ""], ["Star sign", t.sign], ["Listens most", t.time]].filter((r) => r[1]);
-  let ry = cardY + 180;
-  for (const [k, v] of rows) { x.fillStyle = "#9a9aa2"; x.font = F(600, 36); x.fillText(k, 140, ry); x.fillStyle = "#fff"; x.font = F(700, 52); x.textAlign = "right"; x.fillText(String(v).slice(0, 26), W - 140, ry); x.textAlign = "left"; ry += 100; }
+  y += 90; const cardY = y, cardH = 520;
+  rr(x, 80, cardY + 12, W - 160, cardH, 44); x.fillStyle = INK; x.fill();
+  rr(x, 80, cardY, W - 160, cardH, 44); x.fillStyle = YEL; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke();
+  x.fillStyle = INK; x.font = F(800, 36); x.fillText("wrapped says my twin is", 140, cardY + 100);
+  const rows = [["city", t.loc], ["age", t.age ? t.age + " y/o" : ""], ["star sign", t.sign], ["listens most", t.time]].filter((r) => r[1]);
+  let ry = cardY + 190;
+  for (const [k, v] of rows) { x.globalAlpha = .65; x.font = F(700, 36); x.fillText(k, 140, ry); x.globalAlpha = 1; x.font = F(800, 52); x.textAlign = "right"; x.fillText(String(v).slice(0, 26), W - 140, ry); x.textAlign = "left"; ry += 96; }
   // me
-  y = cardY + cardH + 90;
-  x.fillStyle = "#9a9aa2"; x.font = F(600, 40); x.fillText("Me: " + (p.handle || ""), 80, y); y += 70;
+  y = cardY + cardH + 100;
+  x.fillStyle = INK; x.globalAlpha = .65; x.font = F(700, 40); x.fillText("me: " + (p.handle || ""), 80, y); x.globalAlpha = 1; y += 70;
   const arts = (p.artists || []).slice(0, 5).join(" · ");
-  if (arts) { x.fillStyle = "#fff"; x.font = F(700, 48); for (const l of wrapLines(x, arts, W - 160).slice(0, 2)) { x.fillText(l, 80, y); y += 64; } }
+  if (arts) { x.font = F(800, 48); for (const l of wrapLines(x, arts, W - 160).slice(0, 2)) { x.fillText(l, 80, y); y += 64; } }
   // CTA
-  const ctaY = H - 260; rr(x, 80, ctaY, W - 160, 170, 85); x.fillStyle = "#C4F25B"; x.fill();
-  x.fillStyle = "#0E0E10"; x.textAlign = "center"; x.font = F(800, 60); x.fillText("audiotwinnie.com", W / 2, ctaY + 106);
-  x.fillStyle = "#fff"; x.font = F(700, 44); x.fillText("Is it you? Say hi anonymously 👋", W / 2, ctaY - 50); x.textAlign = "left";
+  const ctaY = H - 260; rr(x, 80, ctaY + 10, W - 160, 170, 40); x.fillStyle = INK; x.fill();
+  rr(x, 80, ctaY, W - 160, 170, 40); x.fillStyle = RED; x.fill(); x.lineWidth = 5; x.strokeStyle = INK; x.stroke();
+  x.fillStyle = "#fff"; x.textAlign = "center"; x.font = F(800, 60); x.fillText("audiotwinnie.com", W / 2, ctaY + 106);
+  x.fillStyle = INK; x.font = F(800, 44); x.fillText("is it u? say hi anon 👋", W / 2, ctaY - 50); x.textAlign = "left";
   return new Promise((res) => c.toBlob((b) => res(b), "image/png"));
 }
 function trackShare(how) { fetch("/api/track", { method: "POST", keepalive: true, credentials: "same-origin", headers: { "content-type": "application/json", "x-audiotwinie": "1" }, body: JSON.stringify({ kind: "share", path: how }) }).catch(() => {}); }
@@ -204,7 +208,7 @@ function openStart(kind) {
     try {
       const r = await api("POST", "/api/auth/start", { email: val("email") });
       body.replaceChildren(
-        h("h2", null, "Check your email"),
+        h("h2", null, "check ur email 💌"),
         h("p", { class: "muted" }, "We sent a sign-in link to ", h("b", { text: val("email") || "your inbox" }), ". It works once and expires in 20 minutes. Check spam if it isn't there in a minute."),
         r.devLink ? h("p", { class: "small" }, "Dev mode: ", h("a", { href: r.devLink }, "open sign-in link")) : null);
     } catch (e) { err.textContent = e.message; btn.disabled = false; }
@@ -238,7 +242,7 @@ function renderAdult() {
     catch (e) { notice(e.message); }
   } },
   h("div", { class: "panel" },
-    h("h2", null, "One quick check"),
+    h("h2", null, "one quick check"),
     h("p", { class: "muted", style: "margin:0" }, "Spotify only shows Audio Twins to people 18 and over, and this is a place to meet strangers, so Audiotwinie is 18+ too."),
     h("label", { class: "check" }, h("input", { type: "checkbox", id: "adult", required: true }),
       h("span", null, "I'm 18 or older, and I agree to the ", h("a", { href: "/privacy", target: "_blank" }, "privacy policy and rules"), ".")),
@@ -265,7 +269,7 @@ function render() {
   const unread = S.threads.filter((t) => t.unread).length;
   const tab = (id, label, n) => h("button", { class: "tab", role: "tab", "aria-selected": String(S.tab === id), onclick: () => setTab(id) }, label, n ? h("span", { class: "n", text: n }) : null);
   const nav = h("nav", { class: "tabs", role: "tablist" },
-    tab("card", "Your card"), tab("matches", "Matches", nMatches), tab("rooms", "Groups", (S.roomUnread ? S.roomUnread.size : 0) + (S.circleUnread ? 1 : 0)), tab("inbox", "Inbox", unread),
+    tab("card", "ur card"), tab("matches", "Matches", nMatches), tab("rooms", "Groups", (S.roomUnread ? S.roomUnread.size : 0) + (S.circleUnread ? 1 : 0)), tab("inbox", "Inbox", unread),
     S.user.admin ? tab("admin", "Stats") : null);
   let view;
   if (S.tab === "card") view = renderCard();
@@ -326,7 +330,7 @@ function renderBasic(kind) {
 }
 function renderCard() {
   if (!S.profile && !S.start && !pendingTwin()) return h("div", { class: "startpage" },
-    h("h2", null, "What do you want to match on?"),
+    h("h2", null, "what do u wanna match on?"),
     h("p", { class: "muted" }, "Start with one. You can add the others any time."),
     pickTiles((k) => { S.start = k; try { localStorage.setItem("at_start", k); } catch {} render(); }));
   if (!S.profile && (S.start === "film" || S.start === "book")) return h("div", null, startBack(), renderBasic(S.start));
@@ -479,7 +483,7 @@ function matchCard(it, isTwin) {
       h("div", { class: "row", style: "justify-content:space-between;font-size:12.5px" }, h("span", { class: "muted", text: "Taste overlap" }), h("span", { style: "font-family:var(--f-mono)", text: it.taste + "%" })),
       h("div", { class: "meter" }, h("i", { style: "width:" + Math.max(it.taste, 3) + "%" }))),
     p.anthem ? h("p", { class: "muted", style: "margin:0;font-size:13px", text: "Song of the year: " + p.anthem }) : null,
-    h("button", { class: "btn small", onclick: () => startThread(p.id) }, threadWith(p.id) ? "Open chat" : "Say hi anonymously"));
+    h("button", { class: "btn small", onclick: () => startThread(p.id) }, threadWith(p.id) ? "open chat" : "say hi anon 👋"));
 }
 const SHELF = {
   film: { one: "film", many: "films", site: "Letterboxd", twin: "Film twin", verb: "watched", eg: "Past Lives · 2023\nAnora\nDune: Part Two",
@@ -586,7 +590,7 @@ function shelfCard(kind, it) {
       h("div", { class: "row", style: "justify-content:space-between;font-size:12.5px" }, h("span", { class: "muted", text: `${it.sharedCount} shared of their ${it.theirCount}` }), h("span", { style: "font-family:var(--f-mono)", text: it.taste + "%" })),
       h("div", { class: "meter" }, h("i", { style: "width:" + Math.max(it.taste, 3) + "%" }))),
     p.self && p.self.loc ? h("p", { class: "muted", style: "margin:0;font-size:12.5px", text: "Close to " + p.self.loc }) : null,
-    h("button", { class: "btn small", onclick: () => startThread(p.id) }, threadWith(p.id) ? "Open chat" : "Say hi anonymously"));
+    h("button", { class: "btn small", onclick: () => startThread(p.id) }, threadWith(p.id) ? "open chat" : "say hi anon 👋"));
 }
 function renderShelfTab(kind) {
   const K = SHELF[kind];
@@ -609,11 +613,11 @@ function renderMusicMatches() {
   if (!S.matches) return h("p", { class: "muted" }, "Looking for your twin…");
   const m = S.matches;
   return h("div", null,
-    h("div", { class: "sharebar" }, h("div", null, h("b", null, "Help your twin find you"), h("span", { class: "muted", text: "Post your twin card to your story. More people joining means better odds." })), h("button", { class: "btn small", onclick: () => openShareCard(false) }, "Share my card")),
-    h("div", { class: "sec-h" }, h("h2", null, "Twin matches"), h("span", { class: "muted", text: "People whose details fit your twin's card, or whose twin card fits you." })),
+    h("div", { class: "sharebar" }, h("div", null, h("b", null, "help ur twin find u"), h("span", { class: "muted", text: "Post your twin card to your story. More people joining means better odds." })), h("button", { class: "btn small", onclick: () => openShareCard(false) }, "Share my card")),
+    h("div", { class: "sec-h" }, h("h2", null, "ur twins"), h("span", { class: "muted", text: "People whose details fit your twin's card, or whose twin card fits you." })),
     m.twins.length ? h("div", { class: "cards" }, m.twins.map((it) => matchCard(it, true)))
       : h("div", { class: "empty" }, h("p", { style: "margin-top:0" }, "No twin yet. Every new card is checked against yours, so check back. The more people join, the better your odds."), h("button", { class: "btn ghost small", onclick: share }, "Share Audiotwinie")),
-    h("div", { class: "sec-h" }, h("h2", null, "Near twins"), h("span", { class: "muted", text: "Closest taste by shared top artists and genre." })),
+    h("div", { class: "sec-h" }, h("h2", null, "almost twins"), h("span", { class: "muted", text: "closest taste by shared top artists + genre" })),
     m.near.length ? h("div", { class: "cards" }, m.near.map((it) => matchCard(it, false)))
       : h("div", { class: "empty", text: "Nobody shares your top artists yet. Adding more artists to your card widens the net." }));
 }
@@ -950,7 +954,7 @@ function renderCircle() {
     h("div", { class: "thead" }, h("div", { class: "who" }, back, h("h3", null, "Taste circles"))),
     h("div", { class: "circle-intro" },
       h("span", { class: "circ big", "aria-hidden": "true" }),
-      h("h2", null, "Your own little group of near twins"),
+      h("h2", null, "ur own little group of near twins"),
       h("p", { class: "muted" }, "We put you in a small circle (up to 8 people) who share your top artists. You get a group chat and a shared playlist. Nicknames only, and you can leave any time."),
       h("button", { class: "btn", onclick: () => joinCircle() }, "Find my circle")));
   const songs = (S.circleMsgs || []).filter((m) => m.kind === "song");

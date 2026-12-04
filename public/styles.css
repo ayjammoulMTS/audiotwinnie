@@ -635,3 +635,26 @@ body.paper dialog input:not([type=checkbox]){background:#FFFBF6;border:2px solid
 body.paper dialog label{color:var(--ink)}
 .compose .row input{border-radius:14px}
 .nsel-list{text-transform:none}
+/* v13: skeleton loaders and error states */
+html.signed #hero{display:none}
+html.signed #root:empty{min-height:60vh;background:linear-gradient(90deg,#F6E4CF 0 74px,transparent 74px 86px,#F6E4CF 86px 182px,transparent 182px) 0 24px/100% 38px no-repeat,linear-gradient(#F6E4CF,#F6E4CF) 0 110px/100% 90px no-repeat;border-radius:14px}
+.sk{display:block;height:14px;border-radius:8px;background:linear-gradient(100deg,#F3DFC8 30%,#FBEEDF 50%,#F3DFC8 70%) 0 0/300% 100%;animation:skg 1.3s ease-in-out infinite;font-style:normal}
+@keyframes skg{from{background-position:100% 0}to{background-position:0 0}}
+.sk-xs{height:10px}.sk-h{height:32px;border-radius:10px}
+.sk-av{width:48px;height:48px;border-radius:50%;flex:none}.sk-av.sm{width:36px;height:36px}
+.sk-chip{height:24px;border-radius:99px}
+.sk-bar{height:8px}.sk-btn{height:38px;border-radius:14px}
+.sk-tab{height:40px;border-radius:14px}
+.sk-msg{height:44px;border-radius:20px 20px 20px 6px;align-self:flex-start}
+.sk-msg.mine{align-self:flex-end;border-radius:20px 20px 6px 20px;background:linear-gradient(100deg,#D9DEFF 30%,#EEF0FF 50%,#D9DEFF 70%) 0 0/300% 100%}
+.skcol{display:grid;gap:8px;flex:1;min-width:0}
+.skcard{gap:14px;border-color:#E9D6C2;box-shadow:0 5px 0 #E9D6C2}
+.skcard .mhead{gap:12px}
+.skbar{background:#FFF7EE;border-color:#E9D6C2;box-shadow:0 5px 0 #E9D6C2}
+.skshell .tabs{display:flex;gap:8px}
+.skmsgs{flex:1;gap:12px}
+.errbox{display:grid;justify-items:center;gap:6px;padding:32px 20px}
+.errbox .eb-t{font-family:"Instrument Serif",Georgia,serif;font-weight:400;font-size:1.8rem;letter-spacing:-.01em}
+.errbox p{margin:0 0 8px}
+@media (max-width:720px){.skshell .tabs{position:static;background:none;border:0;padding:0;margin-bottom:20px}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}

@@ -1,7 +1,7 @@
 "use strict";
 const SIGNS = ["Aries","Taurus","Gemini","Cancer","Leo","Virgo","Libra","Scorpio","Sagittarius","Capricorn","Aquarius","Pisces"];
 const TIMES = ["Early morning","Morning","Afternoon","Early evening","Evening","Late night"];
-const S = { user: null, profile: null, tab: "card", matches: null, threads: [], openTid: null, msgs: [], mode: "text", ws: null, reports: null, mobileOpen: false, mkind: "music", shelves: null, shelfMatches: {}, shelfDraft: {}, shelfEdit: {} };
+const S = { user: null, profile: null, tab: "card", matches: null, threads: [], openTid: null, msgs: [], mode: "text", ws: null, reports: null, mobileOpen: false, mkind: "music", shelves: null, shelfMatches: {}, shelfDraft: {}, shelfEdit: {}, err: {}, msgsLoading: false };
 
 // ---------- helpers ----------
 function h(tag, attrs, ...kids) {
@@ -20,6 +20,33 @@ const $ = (id) => document.getElementById(id);
 const val = (id) => { const e = $(id); return e ? e.value.trim() : ""; };
 function toast(t) { const e = h("div", { class: "toast", role: "status", text: t }); document.body.append(e); setTimeout(() => e.remove(), 2600); }
 function notice(t) { const n = $("notice"); n.textContent = t || ""; n.hidden = !t; }
+// ---------- skeletons, errors, remembered sign-in ----------
+const signedFlag = (on) => { try { on ? localStorage.setItem("at_signed", "1") : localStorage.removeItem("at_signed"); } catch {} document.documentElement.classList.toggle("signed", !!on); };
+const skl = (w, cls = "") => h("i", { class: "sk " + cls, style: "width:" + w });
+function skCard() {
+  return h("div", { class: "mcard skcard", "aria-hidden": "true" },
+    h("div", { class: "mhead" }, h("i", { class: "sk sk-av" }), h("div", { class: "skcol" }, skl("70%", "sk-xs"), skl("45%"))),
+    h("div", { class: "chips" }, skl("58px", "sk-chip"), skl("46px", "sk-chip"), skl("64px", "sk-chip")),
+    skl("85%", "sk-xs"), skl("100%", "sk-bar"), skl("100%", "sk-btn"));
+}
+const skCards = (n = 4) => h("div", { class: "cards", role: "status", "aria-label": "Loading" }, Array.from({ length: n }, skCard));
+const skHead = () => h("div", { class: "sec-h", "aria-hidden": "true" }, skl("180px", "sk-h"), skl("240px", "sk-xs"));
+const skBar = () => h("div", { class: "sharebar skbar", "aria-hidden": "true" }, h("div", { class: "skcol" }, skl("160px"), skl("260px", "sk-xs")), skl("120px", "sk-btn"));
+const skMatches = () => h("div", null, skBar(), skHead(), skCards(4));
+function skMsgs() {
+  return h("div", { class: "msgs skmsgs", role: "status", "aria-label": "Loading messages" },
+    ["62%", "44%", "55%", "38%", "50%"].map((w, i) => h("i", { class: "sk sk-msg" + (i % 2 ? " mine" : ""), style: "width:" + w })));
+}
+function skList(n = 4) {
+  return h("div", { class: "tlist", "aria-hidden": "true" }, Array.from({ length: n }, () => h("div", { class: "titem" }, h("i", { class: "sk sk-av sm" }), h("div", { class: "skcol" }, skl("50%"), skl("80%", "sk-xs")))));
+}
+const skInbox = () => h("div", { class: "inbox", role: "status", "aria-label": "Loading" }, skList(), h("div", { class: "thread" }, h("div", { class: "thead" }, h("div", { class: "who" }, h("i", { class: "sk sk-av sm" }), skl("120px"))), skMsgs(), h("div")));
+const skShell = () => h("div", { class: "skshell" }, h("nav", { class: "tabs", "aria-hidden": "true" }, ["74px", "96px", "80px", "70px"].map((w) => skl(w, "sk-tab"))),
+  /^#\/(inbox|groups)/.test(location.hash) ? skInbox() : /^#\/card/.test(location.hash) ? h("div", { class: "panel", "aria-hidden": "true" }, skl("50%", "sk-h"), skl("100%", "sk-btn"), skl("100%", "sk-btn"), skl("100%", "sk-btn")) : skMatches());
+function errBox(msg, retry) {
+  return h("div", { class: "empty errbox", role: "alert" }, h("b", { class: "eb-t", text: "ugh, that didn't load 😵‍💫" }), h("p", { class: "muted", text: !msg || /fetch|network|load failed/i.test(msg) ? "check ur connection and try again" : msg }),
+    h("button", { class: "btn ghost small", onclick: retry }, "try again"));
+}
 async function api(method, url, body) {
   const r = await fetch(url, {
     method, credentials: "same-origin",
@@ -133,6 +160,7 @@ function trackView() {
     body: JSON.stringify({ path: location.pathname, ref: document.referrer, s: src }) }).catch(() => {});
 }
 async function boot() {
+  if (document.documentElement.classList.contains("signed")) { $("hero").hidden = true; $("root").replaceChildren(skShell()); }
   const params = new URLSearchParams(location.search);
   if (!params.get("login")) trackView();
   const login = params.get("login");
@@ -149,8 +177,12 @@ async function loadMe() {
   try {
     const d = await api("GET", "/api/me");
     S.user = d.user; S.profile = d.profile; S.emailReady = d.emailReady;
-  } catch { notice("Couldn't reach the server. Check your connection and reload."); }
+  } catch (e) {
+    if (document.documentElement.classList.contains("signed")) { $("root").replaceChildren(errBox("", () => { $("root").replaceChildren(skShell()); loadMe(); })); return; }
+    notice("Couldn't reach the server. Check your connection and reload.");
+  }
   renderAcct();
+  signedFlag(!!S.user);
   if (!S.user) return renderSignIn();
   if (!S.user.adult) return renderAdult();
   $("hero").hidden = true;
@@ -159,12 +191,15 @@ async function loadMe() {
   let start = null; try { start = localStorage.getItem("at_start"); } catch {}
   if (start === "film" || start === "book" || start === "music") { S.start = start; if (S.profile) { if (start !== "music") S.mkind = start; S.start = null; try { localStorage.removeItem("at_start"); } catch {} } }
   S.tab = S.profile ? "matches" : "card";
+  const rt = S.profile && !start ? readRoute() : null;
+  if (rt) { S.tab = rt.tab; if (rt.kind) S.mkind = rt.kind; }
   if (S.profile) loadMatches();
   if (S.profile && !S.profile.music && S.mkind === "music") {
     try { S.shelves = await api("GET", "/api/shelves"); } catch {}
     S.mkind = S.shelves && !S.shelves.film && S.shelves.book ? "book" : "film";
   }
   if (S.profile && S.mkind !== "music") loadShelf(S.mkind);
+  if (rt) applyRouteLoads(rt);
   render();
   let wantShare = false; try { wantShare = localStorage.getItem("at_share") === "1"; } catch {}
   let inv = null; try { inv = localStorage.getItem("at_circle"); } catch {}
@@ -178,7 +213,7 @@ function renderAcct() {
   a.replaceChildren(
     h("span", { class: "email", text: S.user.email }),
     h("button", { onclick: share }, "Share"),
-    h("button", { onclick: async () => { await api("POST", "/api/auth/logout").catch(() => {}); location.href = "/"; } }, "Sign out"));
+    h("button", { onclick: async () => { await api("POST", "/api/auth/logout").catch(() => {}); signedFlag(false); location.href = "/"; } }, "Sign out"));
 }
 
 // ---------- sign in / 18+ ----------
@@ -250,6 +285,52 @@ function renderAdult() {
   $("root").replaceChildren(f);
 }
 
+// ---------- routes: the address bar remembers the tab, twin kind and open chat, so a refresh lands in the same place ----------
+const TAB_PATH = { card: "card", matches: "matches", rooms: "groups", inbox: "inbox", admin: "stats" };
+function routeOf() {
+  let r = "#/" + (TAB_PATH[S.tab] || "matches");
+  if (S.tab === "matches" && S.profile) r += "/" + S.mkind;
+  if (S.tab === "inbox" && S.openTid && (S.mobileOpen || matchMedia("(min-width:721px)").matches)) r += "/" + S.openTid;
+  if (S.tab === "rooms" && S.openRoom && (S.roomMobile || matchMedia("(min-width:721px)").matches)) r += "/" + (S.openRoom === "__circle" ? "circle" : "room/" + encodeURIComponent(S.openRoom));
+  return r;
+}
+function readRoute() {
+  const p = location.hash.replace(/^#\/?/, "").split("/");
+  const tab = Object.keys(TAB_PATH).find((k) => TAB_PATH[k] === p[0]);
+  if (!tab || (tab === "admin" && !(S.user && S.user.admin))) return null;
+  const rt = { tab };
+  if (tab === "matches" && ["music", "film", "book"].includes(p[1])) rt.kind = p[1];
+  if (tab === "inbox" && /^\d+$/.test(p[1] || "")) rt.tid = Number(p[1]);
+  if (tab === "rooms" && p[1] === "circle") rt.room = "__circle";
+  if (tab === "rooms" && p[1] === "room" && p[2]) { try { rt.room = decodeURIComponent(p.slice(2).join("/")); } catch {} }
+  return rt;
+}
+function applyRouteLoads(rt) {
+  if (rt.tab === "rooms") { loadRooms(); loadCircle(); if (rt.room) openRoom(rt.room); }
+  if (rt.tab === "admin") loadAdmin();
+  if (rt.tab === "inbox" && rt.tid && S.threads.some((t) => t.id === rt.tid)) openThread(rt.tid);
+  if (rt.tab === "matches" && rt.kind && rt.kind !== "music") loadShelf(rt.kind);
+}
+let lastTabRoute = null;
+function saveRoute() {
+  if (!S.user || !S.user.adult) return;
+  const r = routeOf();
+  if (location.hash === r) return;
+  const tab = r.split("/")[1];
+  if (lastTabRoute && tab !== lastTabRoute) history.pushState(null, "", r); else history.replaceState(null, "", r);
+  lastTabRoute = tab;
+}
+addEventListener("popstate", () => {
+  if (!S.user || !S.profile) return;
+  const rt = readRoute(); if (!rt) return;
+  lastTabRoute = TAB_PATH[rt.tab];
+  S.tab = rt.tab; if (rt.kind) S.mkind = rt.kind;
+  if (rt.tab === "inbox" && !rt.tid) S.mobileOpen = false;
+  if (rt.tab === "rooms" && !rt.room) S.roomMobile = false;
+  if (rt.tab === "matches") loadMatches();
+  applyRouteLoads(rt); render();
+});
+
 // ---------- app shell ----------
 function setTab(t) {
   S.tab = t;
@@ -282,6 +363,7 @@ function render() {
   if (fid) { const e = $(fid); if (e) e.focus(); }
   const m = root.querySelector(".msgs");
   if (m && atBottom) m.scrollTop = m.scrollHeight;
+  saveRoute();
 }
 
 // ---------- card ----------
@@ -461,8 +543,8 @@ async function deleteAccount() {
 let matchTimer = null;
 async function loadMatches() {
   if (!S.profile) return;
-  try { S.matches = await api("GET", "/api/matches"); if (S.tab === "matches" || S.tab === "inbox") render(); }
-  catch (e) { if (e.status !== 429) notice(e.message); }
+  try { S.matches = await api("GET", "/api/matches"); S.err.matches = null; if (S.tab === "matches" || S.tab === "inbox") render(); }
+  catch (e) { if (e.status !== 429 && !S.matches) { S.err.matches = e.message; if (S.tab === "matches") render(); } }
   clearTimeout(matchTimer);
   matchTimer = setTimeout(() => { if (S.tab === "matches" && !document.hidden) loadMatches(); }, 45000);
 }
@@ -507,8 +589,8 @@ async function loadShelf(kind) {
   try {
     if (!S.shelves) S.shelves = await api("GET", "/api/shelves");
     if (S.shelves[kind]) S.shelfMatches[kind] = await api("GET", `/api/shelves/${kind}/matches`);
-    if (S.tab === "matches") render();
-  } catch (e) { if (e.status !== 429) notice(e.message); }
+    S.err.shelf = null; if (S.tab === "matches") render();
+  } catch (e) { if (e.status !== 429) { S.err.shelf = e.message; if (S.tab === "matches") render(); } }
 }
 const itemLine = (it) => it.by ? it.t + " · " + it.by : it.t;
 function shelfLines(kind) { return ($("shelftext-" + kind) ? $("shelftext-" + kind).value : S.shelfDraft[kind] || "").split("\n").map((x) => x.trim()).filter(Boolean); }
@@ -594,7 +676,7 @@ function shelfCard(kind, it) {
 }
 function renderShelfTab(kind) {
   const K = SHELF[kind];
-  if (!S.shelves) return h("p", { class: "muted" }, "Loading…");
+  if (!S.shelves) return S.err.shelf ? errBox(S.err.shelf, () => { S.err.shelf = null; render(); loadShelf(kind); }) : skMatches();
   const cur = S.shelves[kind];
   if (!cur || S.shelfEdit[kind]) return renderShelfEditor(kind);
   const m = S.shelfMatches[kind];
@@ -602,7 +684,7 @@ function renderShelfTab(kind) {
     h("div", { class: "sharebar" }, h("div", null, h("b", null, `Your ${K.many}: ${cur.items.length}`), h("span", { class: "muted", text: cur.items.slice(0, 6).map((x) => x.t).join(", ") + (cur.items.length > 6 ? "…" : "") })),
       h("button", { class: "btn ghost small", onclick: () => { S.shelfEdit[kind] = true; render(); } }, "Edit")),
     h("div", { class: "sec-h" }, h("h2", null, K.twin + "s"), h("span", { class: "muted", text: `People who ${K.verb} the same ${K.many}. Rare picks in common rank highest.` })),
-    !m ? h("p", { class: "muted" }, "Looking…")
+    !m ? (S.err.shelf ? errBox(S.err.shelf, () => { S.err.shelf = null; render(); loadShelf(kind); }) : skCards(4))
       : m.matches.length ? h("div", { class: "cards" }, m.matches.map((it) => shelfCard(kind, it)))
       : h("div", { class: "empty" }, h("p", { style: "margin-top:0" }, `Nobody shares your ${K.many} yet${m.total > 1 ? ` (${m.total} people have added theirs so far)` : ""}. Adding more titles widens the net, and new people are checked against you as they join.`), h("button", { class: "btn ghost small", onclick: share }, "Share Audiotwinie")));
 }
@@ -610,7 +692,7 @@ function renderShelfTab(kind) {
 function renderMusicMatches() {
   if (S.profile && !S.profile.music) return h("div", { class: "empty" }, h("p", { style: "margin-top:0" }, "Add your Spotify Wrapped card to find your music twin and people who share your top artists."), h("button", { class: "btn", onclick: () => setTab("card") }, "Add my Wrapped card"));
   if (!S.profile) return h("div", { class: "empty" }, h("p", null, "Save your card first, then your matches show up here."), h("button", { class: "btn", onclick: () => setTab("card") }, "Fill in my card"));
-  if (!S.matches) return h("p", { class: "muted" }, "Looking for your twin…");
+  if (!S.matches) return S.err.matches ? errBox(S.err.matches, () => { S.err.matches = null; render(); loadMatches(); }) : skMatches();
   const m = S.matches;
   return h("div", null,
     h("div", { class: "sharebar" }, h("div", null, h("b", null, "help ur twin find u"), h("span", { class: "muted", text: "Post your twin card to your story. More people joining means better odds." })), h("button", { class: "btn small", onclick: () => openShareCard(false) }, "Share my card")),
@@ -640,15 +722,15 @@ function upsertThread(t) {
   S.threads.sort((a, b) => new Date(b.lastAt) - new Date(a.lastAt));
 }
 async function openThread(id) {
-  S.openTid = id; S.msgs = []; S.mode = "text"; S.mobileOpen = true;
+  S.openTid = id; S.msgs = []; S.mode = "text"; S.mobileOpen = true; S.msgsLoading = true;
   render();
   try {
-    S.msgs = (await api("GET", `/api/threads/${id}/messages`)).messages;
+    S.msgs = (await api("GET", `/api/threads/${id}/messages`)).messages; S.msgsLoading = false;
     const t = S.threads.find((x) => x.id === id);
     if (t && t.unread) { t.unread = false; api("POST", `/api/threads/${id}/read`).catch(() => {}); }
     render();
     const m = document.querySelector(".msgs"); if (m) m.scrollTop = m.scrollHeight;
-  } catch (e) { notice(e.message); }
+  } catch (e) { S.msgsLoading = false; notice(e.message); render(); }
 }
 function renderInbox() {
   if (!S.threads.length) return h("div", { class: "empty" }, h("p", null, "No chats yet. Find someone in Matches and say hi. They only see your nickname until you both reveal."), h("button", { class: "btn ghost", onclick: () => setTab("matches") }, "See my matches"));
@@ -684,7 +766,7 @@ function safetyMenu(t) {
 }
 function renderThread(t) {
   const oh = t.other.handle;
-  const msgs = h("div", { class: "msgs", "aria-live": "polite" }, S.msgs.length ? S.msgs.map((m) => {
+  const msgs = S.msgsLoading && !S.msgs.length ? skMsgs() : h("div", { class: "msgs", "aria-live": "polite" }, S.msgs.length ? S.msgs.map((m) => {
     const mine = m.from === S.user.id;
     if (m.kind === "song") {
       const inner = [h("span", { class: "art", text: "♫" }),
@@ -822,13 +904,13 @@ document.addEventListener("visibilitychange", () => {
 // ---------- rooms ----------
 async function loadRooms() {
   if (!S.profile) return;
-  try { S.rooms = (await api("GET", "/api/rooms")).rooms; if (S.tab === "rooms") render(); } catch (e) { notice(e.message); }
+  try { S.rooms = (await api("GET", "/api/rooms")).rooms; S.err.rooms = null; if (S.tab === "rooms") render(); } catch (e) { if (!S.rooms) { S.err.rooms = e.message; if (S.tab === "rooms") render(); } }
 }
 async function openRoom(key, quiet) {
   if (key === "__circle") { S.openRoom = key; S.roomMobile = true; S.circleUnread = false; render(); loadCircle(); loadCircleMsgs(); return; }
-  if (!quiet) { S.openRoom = key; S.roomMsgs = []; S.roomMobile = true; if (S.roomUnread) S.roomUnread.delete(key); render(); }
-  try { const d = await api("GET", `/api/rooms/${encodeURIComponent(key)}/messages`); if (S.openRoom === key) { S.roomMsgs = d.messages; render(); } }
-  catch (e) { notice(e.message); }
+  if (!quiet) { S.openRoom = key; S.roomMsgs = []; S.roomMobile = true; S.roomLoading = true; if (S.roomUnread) S.roomUnread.delete(key); render(); }
+  try { const d = await api("GET", `/api/rooms/${encodeURIComponent(key)}/messages`); if (S.openRoom === key) { S.roomMsgs = d.messages; S.roomLoading = false; render(); } }
+  catch (e) { S.roomLoading = false; notice(e.message); render(); }
 }
 async function sendRoomMsg(ev) {
   ev.preventDefault();
@@ -856,7 +938,7 @@ function personMenu(m, room) {
 }
 function renderRooms() {
   if (!S.profile) return h("div", { class: "empty" }, h("p", null, "Save your card first, then join rooms for your top artists."), h("button", { class: "btn", onclick: () => setTab("card") }, "Fill in my card"));
-  if (!S.rooms) return h("p", { class: "muted" }, "Loading rooms…");
+  if (!S.rooms) return S.err.rooms ? errBox(S.err.rooms, () => { S.err.rooms = null; render(); loadRooms(); }) : skInbox();
   if (!S.rooms.length) return h("div", { class: "empty" }, h("p", null, "Rooms are group chats for fans of the same artist. Add your top artists to your card to join."), h("button", { class: "btn", onclick: () => setTab("card") }, "Add my top artists"));
   if (S.openRoom !== "__circle" && (!S.openRoom || !S.rooms.find((r) => r.key === S.openRoom))) { S.openRoom = null; if (matchMedia("(min-width:721px)").matches) setTimeout(() => openRoom("__circle")); }
   const cur = S.rooms.find((r) => r.key === S.openRoom);
@@ -876,7 +958,7 @@ function renderRooms() {
   let view = h("div", { class: "thread" });
   if (S.openRoom === "__circle") view = renderCircle();
   else if (cur) {
-    const msgs = h("div", { class: "msgs", "aria-live": "polite" }, S.roomMsgs && S.roomMsgs.length ? S.roomMsgs.map((m) => {
+    const msgs = S.roomLoading && !(S.roomMsgs || []).length ? skMsgs() : h("div", { class: "msgs", "aria-live": "polite" }, S.roomMsgs && S.roomMsgs.length ? S.roomMsgs.map((m) => {
       const mine = m.from === S.user.id;
       return mine ? h("div", { class: "msg mine" }, h("span", { text: m.text }), h("div", { class: "t", text: "You" }))
         : h("div", { class: "msg" }, h("button", { class: "linkbtn who-btn", onclick: () => personMenu(m, cur) }, m.handle), h("span", { text: m.text }));
@@ -948,7 +1030,7 @@ async function inviteCircle() {
 }
 function renderCircle() {
   const back = h("button", { class: "linkbtn back", "aria-label": "Back to groups", onclick: () => { S.roomMobile = false; render(); } }, "‹");
-  if (!S.circleLoaded) return h("div", { class: "thread" }, h("p", { class: "muted", style: "margin:auto" }, "Loading…"));
+  if (!S.circleLoaded) return h("div", { class: "thread", role: "status", "aria-label": "Loading" }, h("div", { class: "thead" }, h("div", { class: "who" }, h("i", { class: "sk sk-av sm" }), skl("140px"))), skMsgs(), h("div"));
   const c = S.circle;
   if (!c) return h("div", { class: "thread room" },
     h("div", { class: "thead" }, h("div", { class: "who" }, back, h("h3", null, "Taste circles"))),
@@ -1102,7 +1184,7 @@ function nudgeView() {
       n.pending && !n.running && n.emailReady ? h("button", { class: "btn small", onclick: send }, `Email ${n.pending} people`) : null));
 }
 function renderAdmin() {
-  if (!S.reports) return h("p", { class: "muted" }, "Loading…");
+  if (!S.reports) return h("div", null, skHead(), skCards(4));
   const st = S.reports.stats;
   const act = (id, action) => api("POST", `/api/admin/reports/${id}`, { action }).then(loadAdmin).catch((e) => notice(e.message));
   return h("div", null,

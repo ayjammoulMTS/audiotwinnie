@@ -1219,3 +1219,52 @@ boot();
   addEventListener("resize", () => { W = 0; });
   requestAnimationFrame(frame);
 })();
+
+// ---------- custom dropdowns: native <select> stays (forms, values, a11y), a styled button + list sits on top ----------
+(function niceSelects() {
+  const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+  Object.defineProperty(HTMLSelectElement.prototype, "value", { configurable: true, get() { return desc.get.call(this); }, set(v) { desc.set.call(this, v); if (this._sync) this._sync(); } });
+  let open = null;
+  const close = () => { if (!open) return; open.list.remove(); open.btn.setAttribute("aria-expanded", "false"); open = null; };
+  document.addEventListener("pointerdown", (e) => { if (open && !open.wrap.contains(e.target)) close(); });
+  function enhance(sel) {
+    if (sel._sync || sel.multiple) return;
+    const wrap = document.createElement("div"); wrap.className = "nsel";
+    const btn = document.createElement("button"); btn.type = "button"; btn.className = "nsel-btn"; btn.setAttribute("aria-haspopup", "listbox"); btn.setAttribute("aria-expanded", "false");
+    const lab = document.createElement("span"); btn.append(lab);
+    const lbl = sel.getAttribute("aria-label") || (sel.closest("label") && sel.closest("label").firstChild && sel.closest("label").firstChild.textContent) || "";
+    if (lbl) btn.setAttribute("aria-label", lbl.trim());
+    sel.parentNode.insertBefore(wrap, sel); wrap.append(sel, btn);
+    sel.classList.add("nsel-native"); sel.tabIndex = -1; sel.setAttribute("aria-hidden", "true");
+    sel._sync = () => { const o = sel.options[sel.selectedIndex]; lab.textContent = o ? o.textContent : ""; btn.classList.toggle("ph", !sel.value); };
+    sel.addEventListener("change", sel._sync); sel._sync();
+    const pick = (i) => { sel.selectedIndex = i; sel._sync(); sel.dispatchEvent(new Event("input", { bubbles: true })); sel.dispatchEvent(new Event("change", { bubbles: true })); close(); btn.focus(); };
+    function show() {
+      close();
+      const list = document.createElement("ul"); list.className = "nsel-list"; list.setAttribute("role", "listbox");
+      [...sel.options].forEach((o, i) => {
+        if (i === 0 && !o.value && sel.required) return; // "Choose" placeholder
+        const li = document.createElement("li"); li.setAttribute("role", "option"); li.textContent = o.textContent; li.dataset.i = i;
+        if (i === sel.selectedIndex) { li.setAttribute("aria-selected", "true"); li.classList.add("act"); }
+        li.addEventListener("click", () => pick(i)); list.append(li);
+      });
+      wrap.append(list); btn.setAttribute("aria-expanded", "true"); open = { wrap, list, btn };
+      const r = wrap.getBoundingClientRect(); list.classList.toggle("up", r.bottom + 260 > innerHeight && r.top > 280);
+      const a = list.querySelector(".act") || list.firstChild; if (a) { a.classList.add("act"); a.scrollIntoView({ block: "nearest" }); }
+    }
+    btn.addEventListener("click", () => (open && open.wrap === wrap ? close() : show()));
+    btn.addEventListener("keydown", (e) => {
+      const list = open && open.wrap === wrap ? open.list : null;
+      if (!list) { if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) { e.preventDefault(); show(); } return; }
+      const items = [...list.children], cur = items.findIndex((x) => x.classList.contains("act"));
+      if (e.key === "Escape") { e.preventDefault(); close(); }
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); const n = Math.max(0, Math.min(items.length - 1, cur + (e.key === "ArrowDown" ? 1 : -1))); items.forEach((x) => x.classList.remove("act")); items[n].classList.add("act"); items[n].scrollIntoView({ block: "nearest" }); }
+      else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (items[cur]) pick(Number(items[cur].dataset.i)); }
+      else if (e.key === "Tab") close();
+      else if (e.key.length === 1) { const k = e.key.toLowerCase(), n = items.findIndex((x, j) => j > cur && x.textContent.toLowerCase().startsWith(k)); const m = n >= 0 ? n : items.findIndex((x) => x.textContent.toLowerCase().startsWith(k)); if (m >= 0) { items.forEach((x) => x.classList.remove("act")); items[m].classList.add("act"); items[m].scrollIntoView({ block: "nearest" }); } }
+    });
+  }
+  const scan = (root) => root.querySelectorAll && root.querySelectorAll("select").forEach(enhance);
+  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.tagName === "SELECT") enhance(n); else scan(n); } }).observe(document.documentElement, { childList: true, subtree: true });
+  scan(document);
+})();

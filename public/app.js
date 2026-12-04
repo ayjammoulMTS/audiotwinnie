@@ -1115,3 +1115,103 @@ function renderAdmin() {
 }
 
 boot();
+
+
+// ---------- landing: globe with hellos from around the world ----------
+(function paperLanding() {
+  const hero = document.getElementById("hero"), cv = document.getElementById("globe");
+  if (!hero || !cv) return;
+  const syncBody = () => document.body.classList.toggle("paper", !hero.hidden);
+  syncBody(); new MutationObserver(syncBody).observe(hero, { attributes: true, attributeFilter: ["hidden"] });
+
+  const T = [["lisbon", "seoul", "both sobbed at aftersun"], ["lagos", "toronto", "have sza at #1, no skips"], ["são paulo", "berlin", "stayed up til 4am for intermezzo"],
+    ["mumbai", "cdmx", "ran bad bunny into the ground"], ["tokyo", "paris", "both think perfect days is a 10/10"], ["beirut", "sydney", "read james in one sitting"],
+    ["manila", "nyc", "share a whole letterboxd top 4"], ["nairobi", "london", "had the same song on 400+ plays"]];
+  const tk = document.getElementById("ticker");
+  if (tk) { const row = () => T.map(([a, b, w]) => h("span", null, h("em", { text: a }), " and ", h("em", { text: b }), " " + w)); tk.replaceChildren(...row(), ...row()); }
+
+  const D = window.LAND_DOTS || [], rad = Math.PI / 180;
+  const CITY = { Lisbon: [-9.1, 38.7], Seoul: [127, 37.6], Lagos: [3.4, 6.5], Toronto: [-79.4, 43.7], "São Paulo": [-46.6, -23.6], Berlin: [13.4, 52.5],
+    Mumbai: [72.9, 19.1], "Mexico City": [-99.1, 19.4], Tokyo: [139.7, 35.7], Paris: [2.35, 48.9], Sydney: [151.2, -33.9], Beirut: [35.5, 33.9],
+    Nairobi: [36.8, -1.3], Manila: [121, 14.6], Cairo: [31.2, 30], "New York": [-74, 40.7], London: [-0.1, 51.5], Jakarta: [106.8, -6.2], Bogotá: [-74.1, 4.7], Istanbul: [29, 41] };
+  Object.assign(CITY, { Seattle: [-122.3, 47.6], Dublin: [-6.3, 53.3], Stockholm: [18.1, 59.3], Accra: [-0.2, 5.6], Johannesburg: [28, -26.2], Lima: [-77, -12], "Buenos Aires": [-58.4, -34.6],
+    Dubai: [55.3, 25.2], Delhi: [77.2, 28.6], Bangkok: [100.5, 13.8], Singapore: [103.8, 1.35], Melbourne: [145, -37.8], Auckland: [174.8, -36.8], "Los Angeles": [-118.2, 34], Chicago: [-87.6, 41.9], Madrid: [-3.7, 40.4], Warsaw: [21, 52.2], Casablanca: [-7.6, 33.6] });
+  const MSG = [["Lisbon", "Seoul", "wait aftersun is ur #1 too??", "film twin", "#FF8FC7"],
+    ["Lagos", "Toronto", "sza at #1 no skips 😭", "music twin", "#FFC22E"],
+    ["São Paulo", "Berlin", "ok what are we reading next", "book twin", "#1FA971"],
+    ["Mexico City", "Mumbai", "swap songs? i have a banger", "music twin", "#2F4BFF"],
+    ["Tokyo", "Paris", "perfect days literally fixed me", "film twin", "#FF4F2E"],
+    ["Beirut", "Sydney", "james was SO good omg", "book twin", "#FF8FC7"],
+    ["New York", "London", "ur top 5 is my top 5 ??", "music twin", "#FFC22E"],
+    ["Nairobi", "Istanbul", "same fav film is crazy", "film twin", "#2F4BFF"],
+    ["Bogotá", "Cairo", "u would love this album fr", "music twin", "#1FA971"],
+    ["Manila", "Jakarta", "hiii we had the same year", "film twin", "#FF4F2E"],
+    ["Seattle", "Stockholm", "who else listens at 3am 👀", "music twin", "#2F4BFF"],
+    ["Dublin", "Buenos Aires", "ok ur letterboxd is elite", "film twin", "#FFC22E"],
+    ["Accra", "Madrid", "this is so random but hi", "music twin", "#FF8FC7"],
+    ["Delhi", "Chicago", "fourth wing hater too?? bestie", "book twin", "#1FA971"],
+    ["Bangkok", "Los Angeles", "u get it. u actually get it", "music twin", "#FF4F2E"],
+    ["Johannesburg", "Warsaw", "swap insta? no pressure", "film twin", "#2F4BFF"],
+    ["Singapore", "Lima", "pls send ur top 4", "film twin", "#FFC22E"],
+    ["Melbourne", "Dubai", "we're the same person lol", "book twin", "#FF8FC7"],
+    ["Casablanca", "Auckland", "this song is ur fault btw", "music twin", "#1FA971"],
+    ["Los Angeles", "Seoul", "frank ocean or nothing", "music twin", "#FF4F2E"]];
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const ctx = cv.getContext("2d"), box = document.getElementById("bubbles");
+  let W = 0, R = 0, rot = 20, tilt = 16 * rad;
+  function size() { const r = cv.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1); W = r.width; cv.width = W * dpr; cv.height = W * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); R = W * 0.44; }
+  function proj(lon, lat) {
+    const l = (lon + rot) * rad, p = lat * rad, cl = Math.cos(p);
+    const x = cl * Math.sin(l), y = Math.cos(tilt) * Math.sin(p) - Math.sin(tilt) * cl * Math.cos(l), z = Math.sin(tilt) * Math.sin(p) + Math.cos(tilt) * cl * Math.cos(l);
+    return [W / 2 + R * x, W / 2 - R * y, z];
+  }
+  function vec(lon, lat) { const a = lon * rad, b = lat * rad; return [Math.cos(b) * Math.cos(a), Math.cos(b) * Math.sin(a), Math.sin(b)]; }
+  function arcPts(A, B) { // great circle with a little lift
+    const a = vec(...A), b = vec(...B), dot = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])), w = Math.acos(dot), out = [];
+    for (let i = 0; i <= 40; i++) { const t = i / 40, s1 = Math.sin((1 - t) * w) / Math.sin(w), s2 = Math.sin(t * w) / Math.sin(w);
+      const v = [s1 * a[0] + s2 * b[0], s1 * a[1] + s2 * b[1], s1 * a[2] + s2 * b[2]];
+      out.push([Math.atan2(v[1], v[0]) / rad, Math.asin(v[2]) / rad, 1 + 0.16 * Math.sin(Math.PI * t)]); }
+    return out;
+  }
+  const live = []; let mi = 0, lastSpawn = -1e9;
+  function spawn(now) {
+    for (let tries = 0; tries < MSG.length; tries++) {
+      const m = MSG[mi++ % MSG.length], A = CITY[m[0]], B = CITY[m[1]];
+      const [px, py, pz] = proj(...A);
+      if (pz < 0.45 || py < W * 0.22 || px > W * 0.62 || live.some((x) => { const [qx, qy] = proj(...x.A); return x.m[0] === m[0] || (Math.abs(qx - px) < W * 0.34 && Math.abs(qy - py) < W * 0.13); })) continue;
+      const el = h("div", { class: "pp-bub", style: "--c:" + m[4] + ";--r:" + (Math.random() * 6 - 3).toFixed(1) + "deg" }, h("small", { text: m[0].toLowerCase() + " → " + m[1].toLowerCase() + " · " + m[3] }), m[2]);
+      if (/^#(2F4BFF|1FA971|FF4F2E)$/.test(m[4])) el.classList.add("dark");
+      box.append(el); requestAnimationFrame(() => el.classList.add("on"));
+      live.push({ m, A, B, el, pts: arcPts(A, B), born: now }); lastSpawn = now; return;
+    }
+  }
+  function frame(now) {
+    if (hero.hidden) return requestAnimationFrame(frame);
+    if (!W) size();
+    ctx.clearRect(0, 0, W, W);
+    ctx.beginPath(); ctx.arc(W / 2, W / 2, R, 0, 7); ctx.fillStyle = "#FCE3C6"; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#1E1410"; ctx.stroke();
+    for (let i = 0; i < D.length; i += 2) { const [x, y, z] = proj(D[i], D[i + 1]); if (z <= 0) continue;
+      ctx.globalAlpha = 0.25 + 0.7 * z; ctx.fillStyle = "#1E1410"; ctx.beginPath(); ctx.arc(x, y, 1.1 + 0.9 * z, 0, 7); ctx.fill(); }
+    ctx.globalAlpha = 1;
+    if (now - lastSpawn > 850 && live.length < 5) spawn(now);
+    for (let k = live.length - 1; k >= 0; k--) {
+      const L = live[k], age = now - L.born, prog = Math.min(1, age / 900), fade = age > 3600 ? Math.max(0, 1 - (age - 3600) / 500) : 1;
+      const n = Math.round(prog * (L.pts.length - 1));
+      ctx.strokeStyle = L.m[4]; ctx.lineWidth = 2.2; ctx.globalAlpha = fade; ctx.beginPath(); let pen = false;
+      for (let i = 0; i <= n; i++) { const [lo, la, lift] = L.pts[i], [x, y, z] = proj(lo, la); const X = W / 2 + (x - W / 2) * lift, Y = W / 2 + (y - W / 2) * lift;
+        if (z > -0.05) { pen ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); pen = true; } else pen = false; }
+      ctx.stroke();
+      for (const C of [L.A, L.B]) { const [x, y, z] = proj(...C); if (z > 0 && (C === L.A || prog === 1)) { ctx.fillStyle = L.m[4]; ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 7); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#1E1410"; ctx.stroke(); } }
+      ctx.globalAlpha = 1;
+      const [ax, ay, az] = proj(...L.A);
+      L.el.style.left = (ax / W * 100) + "%"; L.el.style.top = (ay / W * 100) + "%";
+      L.el.classList.toggle("flip", ax / W > 0.5);
+      if (fade < 1 || az < 0.1) L.el.classList.remove("on");
+      if (fade === 0 || az < 0) { L.el.remove(); live.splice(k, 1); }
+    }
+    if (!still) rot += 0.22;
+    requestAnimationFrame(frame);
+  }
+  addEventListener("resize", () => { W = 0; });
+  requestAnimationFrame(frame);
+})();

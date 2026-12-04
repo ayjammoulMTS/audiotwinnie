@@ -446,3 +446,28 @@ dialog.startdlg{width:min(440px,calc(100vw - 32px));padding:28px;border-radius:2
   .eb-go{grid-column:2;grid-row:1/3;margin:0;padding:12px 14px;font-size:0;gap:0}
   .eb-go span{font-size:20px;line-height:1}
 }
+/* v8: twins across the globe */
+.ed-in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);column-gap:48px;align-items:start}
+.ed-in>*{grid-column:1/-1}
+.ed-in>.ed-h{grid-column:1;grid-row:1}
+.ed-in>.ed-sub{grid-column:1;grid-row:2}
+.ed-in>.globe{grid-column:2;grid-row:1/3;align-self:center}
+.globe{margin:0;position:relative}
+.map{display:block;width:100%;height:auto;overflow:visible}
+.map .dots{stroke:#F3F0E8;stroke-opacity:.3;stroke-width:3.2;stroke-linecap:round;fill:none}
+.map .arc{fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;transition:stroke-dashoffset 1.4s cubic-bezier(.4,0,.2,1),opacity 1.2s}
+.map .arc.old{opacity:.22}
+.map .pin{fill:var(--accent);transition:opacity .8s}
+.map .ring{fill:none;stroke:var(--accent);stroke-width:1;opacity:0}
+.map .ring.on{animation:ring 1.6s ease-out}
+@keyframes ring{0%{r:2;opacity:.8}100%{r:14;opacity:0}}
+.map .pin.old{opacity:.3}
+.map-cap{margin-top:14px;font-size:14px;color:#8E8B85;min-height:1.5em;transition:opacity .5s}
+.map-cap .mc-a,.map-cap .mc-b{color:#F3F0E8;font-weight:600}
+.map-cap.fade{opacity:0}
+@media (max-width:720px){
+  .ed-in{display:block}
+  .globe{margin-top:32px}
+  .map-cap{font-size:13px}
+}
+@media (prefers-reduced-motion:reduce){.map .arc{transition:none}.map .ring.on{animation:none}}

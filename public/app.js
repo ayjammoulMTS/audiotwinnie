@@ -1115,3 +1115,47 @@ function renderAdmin() {
 }
 
 boot();
+
+// ---------- landing: twins connecting across the globe ----------
+(function globe() {
+  const svg = document.querySelector(".map"); if (!svg) return;
+  const C = JSON.parse(svg.dataset.cities || "{}"), g = svg.querySelector(".arcs"), cap = document.querySelector(".map-cap");
+  const NS = "http://www.w3.org/2000/svg";
+  const PAIRS = [
+    ["Lisbon", "Seoul", "both loved Aftersun"], ["Lagos", "Toronto", "both had SZA on repeat"],
+    ["São Paulo", "Berlin", "both read Intermezzo"], ["Mumbai", "Mexico City", "both played Bad Bunny"],
+    ["Tokyo", "Paris", "both loved Perfect Days"], ["Sydney", "Beirut", "both read James"],
+    ["Nairobi", "Manila", "both had Fred again.. on repeat"],
+  ];
+  const el = (t, a) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let i = 0;
+  function draw(first) {
+    const [a, b, why] = PAIRS[i % PAIRS.length]; i++;
+    const A = C[a], B = C[b]; if (!A || !B) return;
+    const dx = B[0] - A[0], dy = B[1] - A[1], dist = Math.hypot(dx, dy);
+    const cx = (A[0] + B[0]) / 2, cy = Math.min(A[1], B[1]) - Math.max(26, dist * 0.32);
+    g.querySelectorAll(".arc,.pin").forEach((e) => e.classList.add("old"));
+    const old = g.querySelectorAll(".arc"); if (old.length > 2) { old[0].remove(); }
+    const olds = g.querySelectorAll(".pin.old"); if (olds.length > 6) { olds[0].remove(); olds[1].remove(); }
+    const path = el("path", { class: "arc", d: `M${A[0]} ${A[1]} Q${cx} ${cy} ${B[0]} ${B[1]}` });
+    g.append(path);
+    const len = path.getTotalLength();
+    path.style.strokeDasharray = len; path.style.strokeDashoffset = still ? 0 : len;
+    for (const P of [A, B]) {
+      g.append(el("circle", { class: "pin", cx: P[0], cy: P[1], r: 3.2 }));
+      const ring = el("circle", { class: "ring", cx: P[0], cy: P[1], r: 2 }); g.append(ring);
+      setTimeout(() => { ring.classList.add("on"); setTimeout(() => ring.remove(), 1700); }, P === A ? 0 : (still ? 0 : 1300));
+    }
+    requestAnimationFrame(() => requestAnimationFrame(() => { path.style.strokeDashoffset = 0; }));
+    if (cap) {
+      cap.classList.add("fade");
+      setTimeout(() => {
+        cap.replaceChildren(h("span", { class: "mc-a", text: a }), " ", h("span", { class: "mc-x", text: "and" }), " ", h("span", { class: "mc-b", text: b }), h("span", { class: "mc-w", text: " " + why }));
+        cap.classList.remove("fade");
+      }, first ? 0 : 400);
+    }
+  }
+  draw(true);
+  if (!still) setInterval(() => { if (!document.hidden && !document.getElementById("hero").hidden) draw(false); }, 3400);
+})();

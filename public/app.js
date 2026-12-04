@@ -1116,46 +1116,88 @@ function renderAdmin() {
 
 boot();
 
-// ---------- landing: twins connecting across the globe ----------
-(function globe() {
-  const svg = document.querySelector(".map"); if (!svg) return;
-  const C = JSON.parse(svg.dataset.cities || "{}"), g = svg.querySelector(".arcs"), cap = document.querySelector(".map-cap");
-  const NS = "http://www.w3.org/2000/svg";
-  const PAIRS = [
-    ["Lisbon", "Seoul", "both loved Aftersun"], ["Lagos", "Toronto", "both had SZA on repeat"],
-    ["São Paulo", "Berlin", "both read Intermezzo"], ["Mumbai", "Mexico City", "both played Bad Bunny"],
-    ["Tokyo", "Paris", "both loved Perfect Days"], ["Sydney", "Beirut", "both read James"],
-    ["Nairobi", "Manila", "both had Fred again.. on repeat"],
-  ];
-  const el = (t, a) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
+
+// ---------- landing: globe with hellos from around the world ----------
+(function paperLanding() {
+  const hero = document.getElementById("hero"), cv = document.getElementById("globe");
+  if (!hero || !cv) return;
+  const syncBody = () => document.body.classList.toggle("paper", !hero.hidden);
+  syncBody(); new MutationObserver(syncBody).observe(hero, { attributes: true, attributeFilter: ["hidden"] });
+
+  const T = [["Lisbon", "Seoul", "both cried at Aftersun"], ["Lagos", "Toronto", "both had SZA on repeat"], ["São Paulo", "Berlin", "both stayed up for Intermezzo"],
+    ["Mumbai", "Mexico City", "both played Bad Bunny all year"], ["Tokyo", "Paris", "both loved Perfect Days"], ["Beirut", "Sydney", "both read James"]];
+  const tk = document.getElementById("ticker");
+  if (tk) { const row = () => T.map(([a, b, w]) => h("span", null, h("em", { text: a }), " and ", h("em", { text: b }), " " + w)); tk.replaceChildren(...row(), ...row()); }
+
+  const D = window.LAND_DOTS || [], rad = Math.PI / 180;
+  const CITY = { Lisbon: [-9.1, 38.7], Seoul: [127, 37.6], Lagos: [3.4, 6.5], Toronto: [-79.4, 43.7], "São Paulo": [-46.6, -23.6], Berlin: [13.4, 52.5],
+    Mumbai: [72.9, 19.1], "Mexico City": [-99.1, 19.4], Tokyo: [139.7, 35.7], Paris: [2.35, 48.9], Sydney: [151.2, -33.9], Beirut: [35.5, 33.9],
+    Nairobi: [36.8, -1.3], Manila: [121, 14.6], Cairo: [31.2, 30], "New York": [-74, 40.7], London: [-0.1, 51.5], Jakarta: [106.8, -6.2], Bogotá: [-74.1, 4.7], Istanbul: [29, 41] };
+  const MSG = [["Lisbon", "Seoul", "hi twin, Lisbon here", "you both loved Aftersun", "#FF8FC7"],
+    ["Lagos", "Toronto", "omg SZA is your #1 too?", "music twin", "#FFC22E"],
+    ["São Paulo", "Berlin", "what should I read next?", "book twin", "#1FA971"],
+    ["Mexico City", "Mumbai", "swap a song?", "music twin", "#2F4BFF"],
+    ["Tokyo", "Paris", "Perfect Days fixed me", "film twin", "#FF4F2E"],
+    ["Beirut", "Sydney", "ok James was SO good", "book twin", "#FF8FC7"],
+    ["New York", "London", "sending you my top 5", "music twin", "#FFC22E"],
+    ["Nairobi", "Istanbul", "same favourite film??", "film twin", "#2F4BFF"],
+    ["Bogotá", "Cairo", "you'd love this album", "music twin", "#1FA971"],
+    ["Manila", "Jakarta", "hi! we had the same year", "film twin", "#FF4F2E"]];
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let i = 0;
-  function draw(first) {
-    const [a, b, why] = PAIRS[i % PAIRS.length]; i++;
-    const A = C[a], B = C[b]; if (!A || !B) return;
-    const dx = B[0] - A[0], dy = B[1] - A[1], dist = Math.hypot(dx, dy);
-    const cx = (A[0] + B[0]) / 2, cy = Math.min(A[1], B[1]) - Math.max(26, dist * 0.32);
-    g.querySelectorAll(".arc,.pin").forEach((e) => e.classList.add("old"));
-    const old = g.querySelectorAll(".arc"); if (old.length > 2) { old[0].remove(); }
-    const olds = g.querySelectorAll(".pin.old"); if (olds.length > 6) { olds[0].remove(); olds[1].remove(); }
-    const path = el("path", { class: "arc", d: `M${A[0]} ${A[1]} Q${cx} ${cy} ${B[0]} ${B[1]}` });
-    g.append(path);
-    const len = path.getTotalLength();
-    path.style.strokeDasharray = len; path.style.strokeDashoffset = still ? 0 : len;
-    for (const P of [A, B]) {
-      g.append(el("circle", { class: "pin", cx: P[0], cy: P[1], r: 3.2 }));
-      const ring = el("circle", { class: "ring", cx: P[0], cy: P[1], r: 2 }); g.append(ring);
-      setTimeout(() => { ring.classList.add("on"); setTimeout(() => ring.remove(), 1700); }, P === A ? 0 : (still ? 0 : 1300));
-    }
-    requestAnimationFrame(() => requestAnimationFrame(() => { path.style.strokeDashoffset = 0; }));
-    if (cap) {
-      cap.classList.add("fade");
-      setTimeout(() => {
-        cap.replaceChildren(h("span", { class: "mc-a", text: a }), " ", h("span", { class: "mc-x", text: "and" }), " ", h("span", { class: "mc-b", text: b }), h("span", { class: "mc-w", text: " " + why }));
-        cap.classList.remove("fade");
-      }, first ? 0 : 400);
+  const ctx = cv.getContext("2d"), box = document.getElementById("bubbles");
+  let W = 0, R = 0, rot = 20, tilt = -18 * rad;
+  function size() { const r = cv.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1); W = r.width; cv.width = W * dpr; cv.height = W * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); R = W * 0.44; }
+  function proj(lon, lat) {
+    const l = (lon + rot) * rad, p = lat * rad, cl = Math.cos(p);
+    const x = cl * Math.sin(l), y = Math.cos(tilt) * Math.sin(p) - Math.sin(tilt) * cl * Math.cos(l), z = Math.sin(tilt) * Math.sin(p) + Math.cos(tilt) * cl * Math.cos(l);
+    return [W / 2 + R * x, W / 2 - R * y, z];
+  }
+  function vec(lon, lat) { const a = lon * rad, b = lat * rad; return [Math.cos(b) * Math.cos(a), Math.cos(b) * Math.sin(a), Math.sin(b)]; }
+  function arcPts(A, B) { // great circle with a little lift
+    const a = vec(...A), b = vec(...B), dot = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])), w = Math.acos(dot), out = [];
+    for (let i = 0; i <= 40; i++) { const t = i / 40, s1 = Math.sin((1 - t) * w) / Math.sin(w), s2 = Math.sin(t * w) / Math.sin(w);
+      const v = [s1 * a[0] + s2 * b[0], s1 * a[1] + s2 * b[1], s1 * a[2] + s2 * b[2]];
+      out.push([Math.atan2(v[1], v[0]) / rad, Math.asin(v[2]) / rad, 1 + 0.16 * Math.sin(Math.PI * t)]); }
+    return out;
+  }
+  const live = []; let mi = 0, lastSpawn = -1e9;
+  function spawn(now) {
+    for (let tries = 0; tries < MSG.length; tries++) {
+      const m = MSG[mi++ % MSG.length], A = CITY[m[0]], B = CITY[m[1]];
+      if (proj(...A)[2] < 0.35 || live.some((x) => x.m[0] === m[0])) continue;
+      const el = h("div", { class: "pp-bub", style: "--c:" + m[4] }, h("small", { text: m[0] + " → " + m[1] + " · " + m[3] }), m[2]);
+      if (/^#(2F4BFF|1FA971|FF4F2E)$/.test(m[4])) el.classList.add("dark");
+      box.append(el); requestAnimationFrame(() => el.classList.add("on"));
+      live.push({ m, A, B, el, pts: arcPts(A, B), born: now }); lastSpawn = now; return;
     }
   }
-  draw(true);
-  if (!still) setInterval(() => { if (!document.hidden && !document.getElementById("hero").hidden) draw(false); }, 3400);
+  function frame(now) {
+    if (hero.hidden) return requestAnimationFrame(frame);
+    if (!W) size();
+    ctx.clearRect(0, 0, W, W);
+    ctx.beginPath(); ctx.arc(W / 2, W / 2, R, 0, 7); ctx.fillStyle = "#FCE3C6"; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#1E1410"; ctx.stroke();
+    for (let i = 0; i < D.length; i += 2) { const [x, y, z] = proj(D[i], D[i + 1]); if (z <= 0) continue;
+      ctx.globalAlpha = 0.25 + 0.7 * z; ctx.fillStyle = "#1E1410"; ctx.beginPath(); ctx.arc(x, y, 1.1 + 0.9 * z, 0, 7); ctx.fill(); }
+    ctx.globalAlpha = 1;
+    if (now - lastSpawn > 2300 && live.length < 3) spawn(now);
+    for (let k = live.length - 1; k >= 0; k--) {
+      const L = live[k], age = now - L.born, prog = Math.min(1, age / 1400), fade = age > 5200 ? Math.max(0, 1 - (age - 5200) / 600) : 1;
+      const n = Math.round(prog * (L.pts.length - 1));
+      ctx.strokeStyle = L.m[4]; ctx.lineWidth = 2.2; ctx.globalAlpha = fade; ctx.beginPath(); let pen = false;
+      for (let i = 0; i <= n; i++) { const [lo, la, lift] = L.pts[i], [x, y, z] = proj(lo, la); const X = W / 2 + (x - W / 2) * lift, Y = W / 2 + (y - W / 2) * lift;
+        if (z > -0.05) { pen ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); pen = true; } else pen = false; }
+      ctx.stroke();
+      for (const C of [L.A, L.B]) { const [x, y, z] = proj(...C); if (z > 0 && (C === L.A || prog === 1)) { ctx.fillStyle = L.m[4]; ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 7); ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#1E1410"; ctx.stroke(); } }
+      ctx.globalAlpha = 1;
+      const [ax, ay, az] = proj(...L.A);
+      L.el.style.left = (ax / W * 100) + "%"; L.el.style.top = (ay / W * 100) + "%";
+      L.el.classList.toggle("flip", ax / W > 0.5);
+      if (fade < 1 || az < 0.1) L.el.classList.remove("on");
+      if (fade === 0 || az < 0) { L.el.remove(); live.splice(k, 1); }
+    }
+    if (!still) rot += 0.09;
+    requestAnimationFrame(frame);
+  }
+  addEventListener("resize", () => { W = 0; });
+  requestAnimationFrame(frame);
 })();
